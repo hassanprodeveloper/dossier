@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { requireIntel } from "@/modules/intel/guard";
 import { FACT_FIELDS, profileOf, type Source } from "@/modules/intel/research/schema";
+import { backendFor } from "@/modules/intel/config";
 import { loadIntelConfig } from "@/modules/intel/settings";
 import { gapsOf, loadJob, matchProfileId, stringsOf } from "@/modules/intel/views";
 
@@ -13,7 +14,9 @@ export default async function JobPage({ params }: PageProps<"/intel/jobs/[id]">)
   await requireIntel();
   const job = await loadJob((await params).id);
   if (!job) notFound();
-  const profileId = await matchProfileId((await loadIntelConfig()).profileId);
+  const config = await loadIntelConfig();
+  const profileId = await matchProfileId(config.profileId);
+  const researchOff = backendFor(config, "company-research") === "dossier";
   const match = job.matches.find((entry) => entry.profileId === profileId) ?? null;
   const gaps = match ? gapsOf(match.gaps) : [];
   const mustHave = gaps.filter((gap) => gap.severity === "must");
@@ -61,7 +64,11 @@ export default async function JobPage({ params }: PageProps<"/intel/jobs/[id]">)
         </section>
         <section aria-labelledby="company" className="rounded-panel border border-line-card bg-card p-5">
           <h2 id="company" className="text-lead font-medium">About {job.company}</h2>
-          {!job.companyRow && <p className="mt-2 text-field text-muted">Companies are researched for matched jobs, after each fetch.</p>}
+          {!job.companyRow && (
+            <p className="mt-2 text-field text-muted">
+              {researchOff ? "Company research is off: it needs a backend that can search the web. Choose the Claude Code CLI for it in Settings." : "Companies are researched for matched jobs, after each fetch."}
+            </p>
+          )}
           {job.companyRow?.status === "failed" && <p className="mt-2 text-field text-muted">It couldn&rsquo;t be researched: {job.companyRow.error}</p>}
           {job.companyRow?.status === "pending" && <p className="mt-2 text-field text-muted">Waiting to be researched.</p>}
           {profile && (

@@ -26,12 +26,21 @@ async function listedJob(company: string, id: string, listed = true, title = "De
   return jobId;
 }
 const config = (over: object = {}) => intelConfigSchema.parse({ enabled: true, ...over });
-const llmOf = (run: ReturnType<typeof vi.fn>) => ({ backend: "claude-cli", run }) as never;
+const llmOf = (run: ReturnType<typeof vi.fn>) => ({ backend: "claude-cli", canSearchWeb: true, run }) as never;
 
 beforeEach(() => resetDatabase(prisma()));
 afterAll(() => prisma().$disconnect());
 
 describe("researching the companies of matched jobs", () => {
+  it("does nothing, and marks no company failed, on a backend that can't search the web", async () => {
+    const ids = [await listedJob("Acme", "1")];
+    const run = vi.fn(async () => answer);
+    const summary = await researchCompanies(ids, { config: config(), now: NOW, llm: { backend: "dossier", canSearchWeb: false, run } as never, fetcher });
+    expect(summary.problem).toMatch(/search the web/);
+    expect(run).not.toHaveBeenCalled();
+    expect(await prisma().intelCompany.count()).toBe(0);
+  });
+
   it("researches each company once, however many of its jobs match, and caches the profile", async () => {
     const ids = [await listedJob("Acme", "1"), await listedJob("Acme Inc", "2", true, "Backend Developer"), await listedJob("Globex", "3")];
     const run = vi.fn(async () => answer);

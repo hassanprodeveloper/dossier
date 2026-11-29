@@ -25,6 +25,8 @@ export async function runUsage(runId: string): Promise<{ calls: number; tokens: 
 
 export type TaskLlm = {
   backend: Backend;
+  /** Whether this backend can search the web, which company research needs. */
+  canSearchWeb: boolean;
   /** Runs one call: the answer's data, validated; every call is logged, and a run's limits are kept. */
   run<T>(request: Omit<LlmRequest<T>, "task">): Promise<T>;
 };
@@ -41,6 +43,7 @@ export async function llmFor(task: IntelTask, { runId = null, config }: { runId?
   const provider = createBackend(backend, settings);
   return {
     backend,
+    canSearchWeb: provider.canSearchWeb,
     async run<T>(request: Omit<LlmRequest<T>, "task">): Promise<T> {
       if (runId) {
         const used = await runUsage(runId);

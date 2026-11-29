@@ -71,7 +71,7 @@ describe("a profile built from the model's answer", () => {
 describe("researching a company", () => {
   it("asks the model with web access, then checks what it cited", async () => {
     const run = vi.fn(async () => answer());
-    const profile = await researchCompany({ name: "Acme", title: "Designer", place: "Lahore", urls: ["https://www.linkedin.com/jobs/1", "https://careers.acme.example/jobs/7"] }, { llm: { backend: "claude-cli", run } as never, fetcher: page("About Acme") });
+    const profile = await researchCompany({ name: "Acme", title: "Designer", place: "Lahore", urls: ["https://www.linkedin.com/jobs/1", "https://careers.acme.example/jobs/7"] }, { llm: { backend: "claude-cli", canSearchWeb: true, run } as never, fetcher: page("About Acme") });
     expect(run).toHaveBeenCalledOnce();
     const request = (run.mock.calls[0] as unknown as [{ web: boolean; prompt: string }])[0];
     expect(request.web).toBe(true);

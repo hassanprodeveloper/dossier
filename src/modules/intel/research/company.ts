@@ -135,6 +135,8 @@ export async function researchCompanies(
   const byCompany = new Map<string, (typeof jobs)[number]>();
   for (const job of jobs) if (job.companyKey && !byCompany.has(job.companyKey)) byCompany.set(job.companyKey, job);
   const model = llm ?? (await llmFor("company-research", { runId, config }));
+  // Nothing is attempted, and no company is marked failed, on a backend that can't search the web: it's a setting to change, not a failure of the company.
+  if (!model.canSearchWeb) return { ...summary, problem: "Company research needs a backend that can search the web. Choose the Claude Code CLI for it in the module's settings." };
   let done = 0;
   for (const [key, job] of byCompany) {
     signal?.throwIfAborted();
