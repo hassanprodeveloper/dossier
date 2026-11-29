@@ -4,6 +4,7 @@ import { logServerError } from "@/lib/log";
 
 import { timed } from "../ingest/run";
 import { matchJobs } from "../match/match";
+import { researchCompanies } from "../research/company";
 import { loadIntelConfig } from "../settings";
 import { emit, on, type PipelineEvent } from "./events";
 
@@ -11,7 +12,7 @@ import { emit, on, type PipelineEvent } from "./events";
 // only the ids an event names (the recompute is incremental) and announces
 // what it changed in turn:
 //
-//   job.created | job.updated → match → match.changed → …
+//   job.created | job.updated → match → match.changed → research → company.researched → …
 
 /** Scores spent per run, so the allowance holds across the created and updated batches of one run. */
 const scoredInRun = new Map<string, number>();
@@ -27,6 +28,14 @@ const match = async ({ runId, jobIds }: Extract<PipelineEvent, { type: "job.crea
   if (summary.changed.length > 0) await emit({ type: "match.changed", runId, jobIds: summary.changed });
 };
 
+/** Researches the companies of newly matched jobs that have no fresh profile. */
+const research = async ({ runId, jobIds }: Extract<PipelineEvent, { type: "match.changed" }>) => {
+  const config = await loadIntelConfig();
+  const summary = await timed(runId, "research", () => researchCompanies(jobIds, { config, runId }));
+  if (summary.problem) logServerError("intel research", new Error(summary.problem));
+  if (summary.researched.length > 0) await emit({ type: "company.researched", runId, companyKeys: summary.researched });
+};
+
 let registered = false;
 
 /** Subscribes the stages to the events; safe to call on every run. */
@@ -35,6 +44,7 @@ export function registerStages(): void {
   registered = true;
   on("job.created", match);
   on("job.updated", match);
+  on("match.changed", research);
   on("run.finished", ({ runId }) => void scoredInRun.delete(runId));
 }
 

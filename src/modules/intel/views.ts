@@ -80,7 +80,10 @@ export async function listJobs({ status, q, page }: JobFilter) {
 
 /** A job with every listing of it. */
 export async function loadJob(id: string) {
-  return prisma.intelJob.findUnique({ where: { id }, include: { postings: { orderBy: { firstSeenAt: "asc" } }, matches: true } });
+  const job = await prisma.intelJob.findUnique({ where: { id }, include: { postings: { orderBy: { firstSeenAt: "asc" } }, matches: true } });
+  if (!job) return null;
+  const companyRow = job.companyKey ? await prisma.intelCompany.findUnique({ where: { key: job.companyKey } }) : null;
+  return { ...job, companyRow };
 }
 
 export type GapRow = { name: string; severity: "must" | "nice" };

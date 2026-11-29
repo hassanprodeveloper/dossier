@@ -1,0 +1,167 @@
+import "server-only";
+
+import { isBoardLink } from "@/lib/dedupe";
+import { logServerError } from "@/lib/log";
+import { prisma } from "@/lib/prisma";
+
+import type { IntelConfig } from "../config";
+import { LlmError, llmFor, type TaskLlm } from "../llm";
+import { companyKey } from "../pool/text";
+import { httpFetcher, type Fetcher } from "../sites/fetchers";
+import { companyProfileSchema, REFRESH_DAYS, researchAnswerSchema, type CompanyProfile, type ResearchAnswer, type Source } from "./schema";
+
+/** Pages checked per company: enough to catch an invented link, few enough to stay polite. */
+const MAX_VERIFIED_URLS = 12;
+
+const DAY_MS = 86_400_000;
+
+/** Whether `url` is a plain web address a source can be. */
+function webUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Checks every cited page: it must be a web address; it's read (politely,
+ * under robots.txt) and must name the company ("verified"); a page that reads
+ * but doesn't name the company is dropped; one that can't be read stays,
+ * flagged unchecked. Gives each address's verdict.
+ */
+export async function verifyUrls(urls: readonly string[], companyName: string, fetcher: Fetcher): Promise<Map<string, Source | null>> {
+  const verdicts = new Map<string, Source | null>();
+  const needle = companyKey(companyName).split(" ")[0] ?? "";
+  let spent = 0;
+  for (const raw of new Set(urls)) {
+    const url = webUrl(raw);
+    if (!url) {
+      verdicts.set(raw, null);
+      continue;
+    }
+    if (spent >= MAX_VERIFIED_URLS) {
+      verdicts.set(raw, { url, verified: false });
+      continue;
+    }
+    spent++;
+    const page = await fetcher(url);
+    if (!page.ok) verdicts.set(raw, { url, verified: false });
+    else verdicts.set(raw, needle && page.page.text.toLowerCase().includes(needle) ? { url, verified: true } : null);
+  }
+  return verdicts;
+}
+
+/**
+ * The model's answer, as a profile that keeps only what has a source: each
+ * claim's addresses are checked, a claim left without one becomes unknown
+ * (null). Nothing the model said without a source survives.
+ */
+export function profileFromAnswer(answer: ResearchAnswer, verdicts: ReadonlyMap<string, Source | null>): CompanyProfile {
+  const sourcesOf = (urls: readonly string[]): Source[] => urls.flatMap((url) => verdicts.get(url) ?? []);
+  const fact = <T>(claim: { value: T; sourceUrls: string[] } | null) => {
+    if (!claim) return null;
+    const sources = sourcesOf(claim.sourceUrls);
+    const empty = Array.isArray(claim.value) ? claim.value.length === 0 : typeof claim.value === "string" && claim.value.trim() === "";
+    return sources.length > 0 && !empty ? { value: claim.value, sources } : null;
+  };
+  return companyProfileSchema.parse({
+    website: webUrl(answer.website) ?? "",
+    overview: fact(answer.overview),
+    industry: fact(answer.industry),
+    products: fact(answer.products),
+    size: fact(answer.size),
+    funding: fact(answer.funding),
+    techStack: fact(answer.techStack),
+    culture: fact(answer.culture),
+    redFlags: fact(answer.redFlags),
+    recentNews: answer.recentNews.flatMap((item) => {
+      const sources = sourcesOf(item.sourceUrls);
+      return sources.length > 0 && item.summary.trim() ? [{ summary: item.summary.trim(), date: item.date, sources }] : [];
+    }),
+  });
+}
+
+const SYSTEM = `You research one company for a job seeker, using web search. Report only what pages you actually found say. For every claim, give the addresses of the pages it comes from. If you can't find a source for something, answer null for it: never guess, and never fill a gap from memory. Prefer the company's own site, its official profiles and reputable news. Red flags are only things a source reports (layoffs, lawsuits, widespread complaints), with the source. Answer with JSON.`;
+
+export type ResearchJob = { name: string; title: string; place: string; urls: string[] };
+
+/** Researches one company with the web-capable backend, then checks the sources. */
+export async function researchCompany(job: ResearchJob, { llm, fetcher = httpFetcher }: { llm: TaskLlm; fetcher?: Fetcher }): Promise<CompanyProfile> {
+  const employerSite = job.urls.map((url) => webUrl(url)).find((url) => url && !isBoardLink(url));
+  const answer = await llm.run({
+    system: SYSTEM,
+    prompt: `Company: ${job.name}\nIt is hiring for: ${job.title}${job.place ? ` in ${job.place}` : ""}.${employerSite ? `\nA page of theirs: ${new URL(employerSite).origin}` : ""}\n\nFind: an overview, its industry and niche, its products, its size, its funding or stage, its tech stack, culture signals, red flags, and recent news (up to 5 items, newest first).`,
+    schema: researchAnswerSchema,
+    web: true,
+  });
+  const cited = [
+    answer.website,
+    ...[answer.overview, answer.industry, answer.products, answer.size, answer.funding, answer.techStack, answer.culture, answer.redFlags].flatMap((claim) => claim?.sourceUrls ?? []),
+    ...answer.recentNews.flatMap((item) => item.sourceUrls),
+  ].filter(Boolean);
+  return profileFromAnswer(answer, await verifyUrls(cited, job.name, fetcher));
+}
+
+export type ResearchSummary = { researched: string[]; failed: string[]; skipped: number; problem: string | null };
+
+/** Whether a company's profile is missing, failed long enough ago to try again, or older than the refresh time. */
+export function needsResearch(row: { status: string; researchedAt: Date | null; updatedAt: Date } | null, now = new Date()): boolean {
+  if (!row) return true;
+  if (row.status === "failed") return now.getTime() - row.updatedAt.getTime() > DAY_MS;
+  if (row.status !== "done" || !row.researchedAt) return true;
+  return now.getTime() - row.researchedAt.getTime() > REFRESH_DAYS * DAY_MS;
+}
+
+/**
+ * Researches the companies of the listed matches among `jobIds` that have no
+ * fresh profile: one profile per company, shared by all its jobs, at most
+ * `maxResearchPerRun` a run. A company that can't be researched is marked
+ * failed (and tried again after a day), never retried in a loop.
+ */
+export async function researchCompanies(
+  jobIds: readonly string[],
+  { config, runId, signal, now = new Date(), llm, fetcher }: { config: IntelConfig; runId?: string | null; signal?: AbortSignal; now?: Date; llm?: TaskLlm; fetcher?: Fetcher },
+): Promise<ResearchSummary> {
+  const summary: ResearchSummary = { researched: [], failed: [], skipped: 0, problem: null };
+  if (jobIds.length === 0 || config.limits.maxResearchPerRun === 0) return summary;
+  const jobs = await prisma.intelJob.findMany({
+    where: { id: { in: [...jobIds] }, status: "open", matches: { some: { listedAt: { not: null } } } },
+    include: { postings: { select: { url: true } } },
+  });
+  const byCompany = new Map<string, (typeof jobs)[number]>();
+  for (const job of jobs) if (job.companyKey && !byCompany.has(job.companyKey)) byCompany.set(job.companyKey, job);
+  const model = llm ?? (await llmFor("company-research", { runId, config }));
+  let done = 0;
+  for (const [key, job] of byCompany) {
+    signal?.throwIfAborted();
+    const row = await prisma.intelCompany.findUnique({ where: { key } });
+    if (!needsResearch(row, now)) continue;
+    if (done >= config.limits.maxResearchPerRun) {
+      summary.skipped++;
+      continue;
+    }
+    done++;
+    const company = row ?? (await prisma.intelCompany.create({ data: { key, name: job.company } }));
+    try {
+      const profile = await researchCompany({ name: job.company, title: job.title, place: job.place, urls: job.postings.map((posting) => posting.url) }, { llm: model, fetcher });
+      await prisma.intelCompany.update({ where: { id: company.id }, data: { status: "done", profile, domain: profile.website ? new URL(profile.website).hostname.replace(/^www\./, "") : "", error: null, researchedAt: now } });
+      summary.researched.push(key);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      const message = error instanceof LlmError ? error.message : "The research failed.";
+      if (!(error instanceof LlmError)) logServerError("intel research", error);
+      await prisma.intelCompany.update({ where: { id: company.id }, data: { status: "failed", error: message } });
+      summary.failed.push(key);
+      // No point asking the next company when this backend can't do it, or the run's allowance is gone.
+      if (error instanceof LlmError && (error.kind === "unsupported" || error.kind === "budget")) {
+        summary.problem = message;
+        break;
+      }
+    }
+  }
+  return summary;
+}

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { PageHeader } from "@/components/page-header";
 import { requireIntel } from "@/modules/intel/guard";
+import { FACT_FIELDS, profileOf, type Source } from "@/modules/intel/research/schema";
 import { loadIntelConfig } from "@/modules/intel/settings";
 import { gapsOf, loadJob, matchProfileId, stringsOf } from "@/modules/intel/views";
 
@@ -17,6 +18,7 @@ export default async function JobPage({ params }: PageProps<"/intel/jobs/[id]">)
   const gaps = match ? gapsOf(match.gaps) : [];
   const mustHave = gaps.filter((gap) => gap.severity === "must");
   const niceToHave = gaps.filter((gap) => gap.severity === "nice");
+  const profile = job.companyRow?.status === "done" ? profileOf(job.companyRow.profile) : null;
   return (
     <>
       <PageHeader
@@ -57,6 +59,53 @@ export default async function JobPage({ params }: PageProps<"/intel/jobs/[id]">)
             </div>
           )}
         </section>
+        <section aria-labelledby="company" className="rounded-panel border border-line-card bg-card p-5">
+          <h2 id="company" className="text-lead font-medium">About {job.company}</h2>
+          {!job.companyRow && <p className="mt-2 text-field text-muted">Companies are researched for matched jobs, after each fetch.</p>}
+          {job.companyRow?.status === "failed" && <p className="mt-2 text-field text-muted">It couldn&rsquo;t be researched: {job.companyRow.error}</p>}
+          {job.companyRow?.status === "pending" && <p className="mt-2 text-field text-muted">Waiting to be researched.</p>}
+          {profile && (
+            <div className="mt-2 flex flex-col gap-3 text-field">
+              {profile.website && (
+                <p>
+                  <a href={profile.website} target="_blank" rel="noreferrer noopener" className="text-primary underline">
+                    {profile.website}
+                  </a>
+                </p>
+              )}
+              {FACT_FIELDS.map(({ key, label }) => {
+                const fact = profile[key];
+                return (
+                  <div key={key}>
+                    <h3 className="font-medium">{label}</h3>
+                    {fact ? (
+                      <>
+                        <p className="text-pretty">{Array.isArray(fact.value) ? fact.value.join(", ") : fact.value}</p>
+                        <SourceLinks sources={fact.sources} />
+                      </>
+                    ) : (
+                      <p className="text-muted">Unknown: no source found.</p>
+                    )}
+                  </div>
+                );
+              })}
+              {profile.recentNews.length > 0 && (
+                <div>
+                  <h3 className="font-medium">Recent news</h3>
+                  <ul className="flex flex-col gap-1">
+                    {profile.recentNews.map((item) => (
+                      <li key={item.summary}>
+                        {item.date ? `${item.date}: ` : ""}
+                        {item.summary} <SourceLinks sources={item.sources} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {job.companyRow?.researchedAt && <p className="text-meta text-muted">Researched {job.companyRow.researchedAt.toISOString().slice(0, 10)}. Sources marked &ldquo;not checked&rdquo; couldn&rsquo;t be opened to confirm they mention the company.</p>}
+            </div>
+          )}
+        </section>
         <section aria-labelledby="sources" className="rounded-panel border border-line-card bg-card p-5">
           <h2 id="sources" className="text-lead font-medium">
             Listed on {job.postings.length} {job.postings.length === 1 ? "source" : "sources"}
@@ -85,5 +134,21 @@ export default async function JobPage({ params }: PageProps<"/intel/jobs/[id]">)
         </section>
       </div>
     </>
+  );
+}
+
+function SourceLinks({ sources }: { sources: Source[] }) {
+  return (
+    <span className="text-meta text-muted">
+      {sources.map((source, index) => (
+        <span key={source.url}>
+          {index > 0 ? " · " : "Source: "}
+          <a href={source.url} target="_blank" rel="noreferrer noopener" className="text-primary underline">
+            {new URL(source.url).hostname.replace(/^www\./, "")}
+          </a>
+          {source.verified ? "" : " (not checked)"}
+        </span>
+      ))}
+    </span>
   );
 }
