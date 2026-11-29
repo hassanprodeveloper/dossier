@@ -1401,3 +1401,232 @@ model NotificationDelivery {
   @@index([status, nextAt])
   @@index([createdAt])
 }
+
+// ---------------------------------------------------------------------------
+// Job intelligence module (src/modules/intel). Its tables are its own: none of
+// them has a relation to a model above, only plain ids (postingId, profileId),
+// so Dossier's own tables stay as they were.
+// ---------------------------------------------------------------------------
+
+/// A site the user added by its address, and what was learned about getting jobs from it.
+model IntelSite {
+  id        String            @id @default(cuid())
+  /// The address given, as written.
+  url       String            @unique
+  host      String
+  name      String            @default("")
+  /// "learning", "ready", "broken" (its recipe stopped finding jobs) or "blocked" (not allowed).
+  status    String            @default("learning")
+  /// How to find jobs on it (siteRecipeSchema); null until it's learned.
+  recipe    Json?
+  /// How its pages are fetched: "http" or "opencli".
+  fetchWith String            @default("http")
+  /// What the learner understood about the site, in plain words.
+  notes     String            @default("")
+  enabled   Boolean           @default(true)
+  failures  Int               @default(0)
+  lastError String?
+  learnedAt DateTime?
+  lastRunAt DateTime?
+  postings  IntelJobPosting[]
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+}
+
+/// One fetch of every source, scheduled or by hand.
+model IntelRun {
+  id         String           @id @default(cuid())
+  /// "scheduled" or "manual".
+  trigger    String
+  /// "running", "done", "failed" or "cancelled".
+  status     String           @default("running")
+  /// Milliseconds each stage took: { ingest, group, match, research, gaps, aggregate, path }.
+  timings    Json
+  llmCalls   Int              @default(0)
+  tokens     Int              @default(0)
+  error      String?
+  sources    IntelRunSource[]
+  startedAt  DateTime         @default(now())
+  finishedAt DateTime?
+
+  @@index([startedAt])
+}
+
+/// One source's part of a run.
+model IntelRunSource {
+  id         String    @id @default(cuid())
+  runId      String
+  run        IntelRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  /// A portal's id, or "site:<IntelSite id>".
+  source     String
+  label      String
+  /// "done", "failed" or "skipped".
+  status     String
+  fetched    Int       @default(0)
+  created    Int       @default(0)
+  duplicate  Int       @default(0)
+  failed     Int       @default(0)
+  error      String?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([runId])
+}
+
+/// One job, however many places list it.
+model IntelJob {
+  id             String            @id @default(cuid())
+  title          String
+  titleKey       String
+  company        String
+  companyKey     String
+  place          String            @default("")
+  placeKey       String            @default("")
+  remote         Boolean?
+  /// "full-time", "part-time", "contract", "internship" or "unknown".
+  employmentType String            @default("unknown")
+  description    String            @default("")
+  /// A hash of what scoring reads, so an unchanged job isn't scored again.
+  contentHash    String            @default("")
+  /// "open" or "closed".
+  status         String            @default("open")
+  firstSeenAt    DateTime          @default(now())
+  lastSeenAt     DateTime          @default(now())
+  closedAt       DateTime?
+  postings       IntelJobPosting[]
+  matches        IntelMatch[]
+
+  @@index([status, lastSeenAt])
+  @@index([companyKey])
+}
+
+/// One listing of a job on one source.
+model IntelJobPosting {
+  id             String     @id @default(cuid())
+  jobId          String
+  job            IntelJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  /// A portal's id, or "site:<IntelSite id>".
+  source         String
+  externalId     String
+  siteId         String?
+  site           IntelSite? @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  /// Dossier's Posting this came from, for a portal's listings; plain id, no relation.
+  postingId      String?
+  url            String     @default("")
+  via            String     @default("")
+  title          String
+  company        String
+  place          String     @default("")
+  remote         Boolean?
+  salary         String     @default("")
+  employmentType String     @default("unknown")
+  postedAt       DateTime?
+  description    String     @default("")
+  firstSeenAt    DateTime   @default(now())
+  lastSeenAt     DateTime   @default(now())
+
+  @@unique([source, externalId])
+  @@index([jobId])
+  @@index([postingId])
+}
+
+/// How one job fits one profile.
+model IntelMatch {
+  id          String    @id @default(cuid())
+  jobId       String
+  job         IntelJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  /// Dossier's Profile id; plain id, no relation.
+  profileId   String
+  /// 0–100; 0 with `filteredOut` set when a filter ruled the job out before scoring.
+  score       Int       @default(0)
+  filteredOut String?
+  /// Skills the profile covers: string[].
+  matched     Json
+  /// What it lacks: { name, severity: "must" | "nice" }[].
+  gaps        Json
+  /// Dossier's score breakdown, as it keeps it.
+  breakdown   Json?
+  scoredWith  String    @default("")
+  /// The job's contentHash when it was scored.
+  scoredHash  String    @default("")
+  scoredAt    DateTime  @default(now())
+  /// When it passed the threshold and was listed.
+  listedAt    DateTime?
+
+  @@unique([jobId, profileId])
+  @@index([profileId, score])
+}
+
+/// What was found out about a company, once, for all its jobs.
+model IntelCompany {
+  id           String    @id @default(cuid())
+  /// companyKey() of its name.
+  key          String    @unique
+  name         String
+  domain       String    @default("")
+  /// "pending", "done" or "failed".
+  status       String    @default("pending")
+  /// companyProfileSchema: every field a value with its sources, or unknown.
+  profile      Json?
+  error        String?
+  researchedAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+/// How much a skill was asked for in a week.
+model IntelSkillSnapshot {
+  id            String   @id @default(cuid())
+  /// The skill's normalised name.
+  skill         String
+  label         String
+  /// The Monday the week starts, UTC.
+  week          DateTime
+  /// "matched" (open matched jobs) or "pool" (every open job).
+  scope         String
+  jobCount      Int
+  weightedScore Float
+
+  @@unique([skill, week, scope])
+  @@index([week, scope])
+}
+
+/// A learning path, as generated at one time.
+model IntelLearningPath {
+  id          String   @id @default(cuid())
+  profileId   String
+  steps       Json
+  summary     String   @default("")
+  /// The top gaps it was based on, to tell when they changed: string[].
+  basedOn     Json
+  generatedAt DateTime @default(now())
+
+  @@index([profileId, generatedAt])
+}
+
+/// One call to a language-model backend, for the run's counts and timings.
+model IntelLlmCall {
+  id           String   @id @default(cuid())
+  runId        String?
+  task         String
+  backend      String
+  model        String   @default("")
+  durationMs   Int
+  inputTokens  Int?
+  outputTokens Int?
+  ok           Boolean
+  error        String?
+  createdAt    DateTime @default(now())
+
+  @@index([runId])
+  @@index([createdAt])
+}
+
+/// A request made to a source, for the module's own rate limit.
+model IntelSourceBudget {
+  id     String   @id @default(cuid())
+  source String
+  at     DateTime @default(now())
+
+  @@index([source, at])
+}
