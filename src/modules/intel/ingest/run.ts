@@ -110,3 +110,15 @@ export async function finishRun(runId: string, outcome: { status: "done" | "fail
     data: { status: outcome.status, error: outcome.error ?? null, finishedAt: new Date(), llmCalls: sum._count._all, tokens: (sum._sum.inputTokens ?? 0) + (sum._sum.outputTokens ?? 0) },
   });
 }
+
+/**
+ * The module keeps profile ids as plain ids (it has no relation to Dossier's
+ * tables), so a profile deleted in Dossier leaves its matches and paths here.
+ * Gives how many rows it removed.
+ */
+export async function pruneOrphans(): Promise<number> {
+  const profiles = (await prisma.profile.findMany({ select: { id: true } })).map((profile) => profile.id);
+  const matches = await prisma.intelMatch.deleteMany({ where: { profileId: { notIn: profiles } } });
+  const paths = await prisma.intelLearningPath.deleteMany({ where: { profileId: { notIn: profiles } } });
+  return matches.count + paths.count;
+}

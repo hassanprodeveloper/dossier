@@ -35,7 +35,7 @@ vi.mock("@/lib/posting-searches", async () => {
   };
 });
 
-const { ingest, createRun } = await import("./run");
+const { ingest, createRun, pruneOrphans } = await import("./run");
 const { intelConfigSchema } = await import("../config");
 
 const prisma = () => db.client!;
@@ -128,5 +128,18 @@ describe("a fetch", () => {
     await ingest(runId, { config: config(), now: NOW });
     const run = await prisma().intelRun.findUniqueOrThrow({ where: { id: runId } });
     expect(Object.keys(run.timings as object).toSorted()).toEqual(["group", "ingest"]);
+  });
+});
+
+describe("rows of a deleted profile", () => {
+  it("are removed, and a profile that still exists keeps its matches", async () => {
+    portals.answers = { JSEARCH: [posting("JSEARCH", "1")], FREEHIRE: [] };
+    const result = await ingest(await createRun("manual", NOW), { config: config(), now: NOW });
+    const jobId = result.created[0]!;
+    await prisma().intelMatch.create({ data: { jobId, profileId: "first", score: 80, matched: [], gaps: [] } });
+    await prisma().intelMatch.create({ data: { jobId, profileId: "deleted-profile", score: 80, matched: [], gaps: [] } });
+    await prisma().intelLearningPath.create({ data: { profileId: "deleted-profile", steps: [], basedOn: [] } });
+    expect(await pruneOrphans()).toBe(2);
+    expect((await prisma().intelMatch.findMany()).map((match) => match.profileId)).toEqual(["first"]);
   });
 });

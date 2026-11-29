@@ -5,7 +5,7 @@ import { z } from "zod";
 import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
 
-import { createRun, finishRun, ingest } from "../ingest/run";
+import { createRun, finishRun, ingest, pruneOrphans } from "../ingest/run";
 import { LlmError, llmFor } from "../llm";
 import type { Tiebreak } from "../pool/group";
 import { loadIntelConfig } from "../settings";
@@ -50,6 +50,7 @@ export async function executePipeline(
   registerStages();
   await emit({ type: "run.started", runId });
   try {
+    await pruneOrphans().catch((error: unknown) => logServerError("intel prune", error));
     await step?.("Fetching jobs");
     const config = await loadIntelConfig();
     const result = await ingest(runId, { config, signal, tiebreak: await tiebreakFor(runId), extraSources: loadSiteSources });
