@@ -35,6 +35,8 @@ import { checkForUpdatesDaily, updateNotice } from "@/lib/update-check";
 import { askForUsagePing, notePageLoad, USAGE_PING_HOST } from "@/lib/usage-ping";
 import { appVersion } from "@/lib/version";
 
+import { intelNavLinks } from "@/modules/intel/nav";
+
 import { AnnouncementNotice } from "./announcement-notice";
 import { Sidebar } from "./sidebar";
 import { UsagePingDialog } from "./usage-ping-dialog";
@@ -76,6 +78,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     // Each profile with its strength (E27-5).
     loadSidebarProfiles(),
   ]);
+  // The job intelligence module's link, only while it's switched on.
+  const extraLinks = await intelNavLinks();
   const statusCounts = new Map(byStatus.map((group) => [group.status, group._count._all]));
 
   return (
@@ -101,6 +105,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         }}
         profiles={{ profiles, openId: settings.openProfileId ?? "", expanded: parseOpen(jar.get(PROFILES_COOKIE)?.value) }}
         colorScheme={parseColorScheme(jar.get(COLOR_SCHEME_COOKIE)?.value)}
+        extraLinks={extraLinks}
       />
       {/* The screen sits in a white panel inset from the shell. Each screen
           starts with its page bar (PageHeader or PageBar), which draws the

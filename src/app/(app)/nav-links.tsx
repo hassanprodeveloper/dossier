@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Telescope } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -40,7 +40,14 @@ export function NavLinks({
   counts,
   applications,
   profiles,
-}: { counts?: Record<string, number>; applications?: ApplicationsNav; profiles?: ProfilesNav } = {}) {
+  extraLinks,
+}: {
+  counts?: Record<string, number>;
+  applications?: ApplicationsNav;
+  profiles?: ProfilesNav;
+  /** Links an optional module adds under "Find work" (the job intelligence module). */
+  extraLinks?: { href: string; label: string }[];
+} = {}) {
   const collapsed = useSidebarCollapsed();
   return (
     <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
@@ -72,6 +79,7 @@ export function NavLinks({
               <NavItemLink key={item.href} item={item} count={counts?.[item.href]} />
             ),
           )}
+          {label === "Find work" && extraLinks?.map((link) => <NavItemLink key={link.href} item={{ ...link, icon: Telescope }} />)}
         </div>
         ),
       )}

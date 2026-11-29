@@ -36,6 +36,7 @@ export function Sidebar({
   counts,
   applications,
   profiles,
+  extraLinks,
 }: {
   userName: string;
   update: Release | null;
@@ -54,6 +55,8 @@ export function Sidebar({
   applications?: ApplicationsNav;
   /** Each profile, under "Your profiles" (E27-5). */
   profiles?: ProfilesNav;
+  /** Links an optional module adds to the navigation. */
+  extraLinks?: { href: string; label: string }[];
 }) {
   return (
     <SidebarFrame
@@ -82,7 +85,7 @@ export function Sidebar({
           </Link>
         </div>
 
-        <NavLinks counts={counts} applications={applications} profiles={profiles} />
+        <NavLinks counts={counts} applications={applications} profiles={profiles} extraLinks={extraLinks} />
       </div>
 
       {update && (
