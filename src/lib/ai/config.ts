@@ -26,6 +26,8 @@ const PROVIDER_DEFAULTS: Record<AiProvider, { baseUrl: string; model: string | n
   [AiProvider.ANTHROPIC]: { baseUrl: "https://api.anthropic.com", model: "claude-sonnet-5-5", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.MISTRAL]: { baseUrl: "https://api.mistral.ai/v1", model: "mistral-small-2603", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.hosted },
   [AiProvider.LMSTUDIO]: { baseUrl: "http://host.docker.internal:1234", model: null, timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.local },
+  // The "address" is the command to run; the CLI starts a process for each call, so it gets a local model's time.
+  [AiProvider.CLAUDE_CLI]: { baseUrl: "claude", model: "sonnet", timeoutSeconds: DEFAULT_TIMEOUT_SECONDS.local },
 };
 
 const FROM_ENV: Record<NonNullable<Env["DOSSIER_AI_PROVIDER"]>, AiProvider> = {
@@ -34,6 +36,7 @@ const FROM_ENV: Record<NonNullable<Env["DOSSIER_AI_PROVIDER"]>, AiProvider> = {
   anthropic: AiProvider.ANTHROPIC,
   mistral: AiProvider.MISTRAL,
   lmstudio: AiProvider.LMSTUDIO,
+  "claude-cli": AiProvider.CLAUDE_CLI,
 };
 
 type SavedSettings = {
@@ -78,7 +81,8 @@ export function resolveAiConfig(saved: SavedSettings | null, source: AiEnv, secr
 
   return {
     provider,
-    baseUrl: (useSaved ? saved!.baseUrl : source.DOSSIER_AI_URL) || defaults.baseUrl,
+    // DOSSIER_AI_URL is a URL, so the Claude Code CLI from the environment runs its default command.
+    baseUrl: (useSaved ? saved!.baseUrl : provider === AiProvider.CLAUDE_CLI ? null : source.DOSSIER_AI_URL) || defaults.baseUrl,
     model: (useSaved ? saved!.model : source.DOSSIER_AI_MODEL) || defaults.model,
     apiKey,
     apiKeyProblem,

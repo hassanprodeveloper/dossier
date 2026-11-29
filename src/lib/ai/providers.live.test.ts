@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { AnthropicProvider } from "./providers/anthropic";
+import { ClaudeCliProvider } from "./providers/claude-cli";
 import { LmStudioProvider } from "./providers/lmstudio";
 import { LocalProvider } from "./providers/local";
 import { MistralProvider } from "./providers/mistral";
@@ -27,6 +28,12 @@ import { liveAnthropic, liveLmStudio, liveMistral } from "./test-live";
 // LM Studio's model is DOSSIER_AI_MODEL (at DOSSIER_AI_URL, by default on the
 // Docker host), or else the one saved in Settings with LM Studio chosen.
 // A model that isn't loaded gets loaded, and stays loaded until ejected.
+//
+//   AI_LIVE=claude-cli yarn vitest run src/lib/ai/providers.live.test.ts
+//
+// The Claude Code CLI runs CLAUDE_COMMAND (by default `claude`, signed in
+// to a Claude account) with CLAUDE_MODEL, by default haiku. Run it outside
+// Docker, where the CLI is.
 //
 // AI_LIVE takes a comma-separated list. OLLAMA_URL and OLLAMA_MODEL override
 // the defaults below.
@@ -117,6 +124,25 @@ describe.runIf(anthropic)("live: Anthropic", () => {
 
   it("refuses a wrong key in plain words", async () => {
     await expect(make("sk-ant-wrong").test()).rejects.toMatchObject({ kind: "auth" });
+  });
+});
+
+describe.runIf(live.has("claude-cli"))("live: Claude Code CLI", () => {
+  const command = process.env.CLAUDE_COMMAND ?? "claude";
+  const model = process.env.CLAUDE_MODEL ?? "haiku";
+  const make = (name = model) => new ClaudeCliProvider(command, name, 300_000);
+  checks("claude -p", () => make(), model);
+
+  // The largest schema Dossier asks for (#230).
+  it("imports a profile from a resume", { timeout: 300_000 }, async () => {
+    const { data } = await extractProfile(make(), { resume }, { creativity: "FAITHFUL", strict: true, language: null });
+    expect(data.basics).toMatchObject({ name: "John Doe", email: "john.doe@example.com", city: "Utrecht" });
+    expect(data.experience.map((entry) => entry.company)).toEqual(["Acme Payments", "Fieldnote"]);
+    expect(data.skills.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("names a model it doesn't have", async () => {
+    await expect(make("claude-no-such-model").test()).rejects.toMatchObject({ kind: "model" });
   });
 });
 

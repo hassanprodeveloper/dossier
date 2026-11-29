@@ -66,6 +66,18 @@ describe("resolveAiConfig", () => {
     });
   });
 
+  it("runs the Claude Code CLI's own command, even with DOSSIER_AI_URL set, with no key", () => {
+    expect(resolveAiConfig(nothingSaved, { DOSSIER_AI_PROVIDER: "claude-cli", DOSSIER_AI_URL: "https://api.anthropic.com" })).toMatchObject({
+      provider: "CLAUDE_CLI",
+      baseUrl: "claude",
+      model: "sonnet",
+      apiKey: null,
+      timeoutMs: 300_000,
+    });
+    const saved = { provider: "CLAUDE_CLI" as const, baseUrl: "/opt/bin/claude", model: "opus", apiKeyEnc: null };
+    expect(resolveAiConfig(saved, noEnv)).toMatchObject({ baseUrl: "/opt/bin/claude", model: "opus" });
+  });
+
   it("prefers what's saved in Settings, with its own key", () => {
     const saved = { provider: "OPENAI" as const, baseUrl: "https://llm.example/v1", model: "gpt-x", apiKeyEnc: encryptApiKey("sk-saved") };
     const config = resolveAiConfig(saved, { DOSSIER_AI_PROVIDER: "local", DOSSIER_AI_URL: "http://ollama:11434", DOSSIER_AI_KEY: "sk-env" });
@@ -103,6 +115,13 @@ describe("createProvider", () => {
     expect(createProvider({ ...base, provider: "ANTHROPIC" }).kind).toBe("ANTHROPIC");
     expect(createProvider({ ...base, provider: "MISTRAL" }).kind).toBe("MISTRAL");
     expect(createProvider({ ...base, provider: "LMSTUDIO" }).kind).toBe("LMSTUDIO");
+    expect(createProvider({ ...base, provider: "CLAUDE_CLI", baseUrl: "claude" }).kind).toBe("CLAUDE_CLI");
+  });
+
+  it("only runs Claude Code's own command for the Claude Code CLI", () => {
+    const base = { model: "sonnet", apiKey: null, apiKeyProblem: null, timeoutMs: 1000, provider: "CLAUDE_CLI" as const };
+    expect(() => createProvider({ ...base, baseUrl: "/bin/sh" })).toThrow(AiError);
+    expect(createProvider({ ...base, baseUrl: "/Users/me/.local/bin/claude" }).kind).toBe("CLAUDE_CLI");
   });
 });
 
@@ -118,6 +137,8 @@ describe("isAiUsable (#221)", () => {
     expect(await usable({ provider: "LOCAL", model: "qwen2.5:7b" })).toBe(true);
     // An OpenAI-compatible server may need no key.
     expect(await usable({ provider: "OPENAI", baseUrl: "http://llm.lan/v1", model: "gpt-x" })).toBe(true);
+    // The Claude Code CLI needs no key: it's signed in to the user's account.
+    expect(await usable({ provider: "CLAUDE_CLI" })).toBe(true);
   });
 
   it("needs a readable key for the hosted providers that always need one", async () => {

@@ -466,6 +466,8 @@ enum AiProvider {
   MISTRAL
   /// LM Studio on the user's own hardware (#210).
   LMSTUDIO
+  /// The Claude Code CLI on the server's computer, signed in with the user's own Claude account.
+  CLAUDE_CLI
 }
 
 enum Creativity {

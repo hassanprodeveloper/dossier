@@ -8,13 +8,14 @@ import { AiError } from "./errors";
 import { providerOption } from "./provider-options";
 import type { AIProvider } from "./provider";
 import { AnthropicProvider } from "./providers/anthropic";
+import { ClaudeCliProvider, isClaudeCommand } from "./providers/claude-cli";
 import { LocalProvider } from "./providers/local";
 import { LmStudioProvider } from "./providers/lmstudio";
 import { MistralProvider } from "./providers/mistral";
 import { OpenAICompatibleProvider } from "./providers/openai-compatible";
 
 export { AiError } from "./errors";
-export type { AIProvider,    } from "./provider";
+export type { AIProvider } from "./provider";
 
 /**
  * A provider for `config`, keeping each answer's tokens for the Usage screen.
@@ -34,6 +35,9 @@ export function createProvider(config: AiConfig): AIProvider {
       return new MistralProvider(baseUrl, apiKey, model, timeoutMs, recordUsage);
     case AiProvider.LMSTUDIO:
       return new LmStudioProvider(baseUrl, apiKey, model, timeoutMs, recordUsage);
+    case AiProvider.CLAUDE_CLI:
+      if (!isClaudeCommand(baseUrl)) throw AiError.config("The command must be Claude Code's: “claude”, or the full path to it.");
+      return new ClaudeCliProvider(baseUrl.trim(), model, timeoutMs, recordUsage);
   }
 }
 

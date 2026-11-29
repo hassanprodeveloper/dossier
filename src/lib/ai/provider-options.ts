@@ -15,6 +15,8 @@ export const PROVIDER_OPTIONS: readonly {
   urlPlaceholder: string;
   /** Shown under the address. */
   urlHint?: string;
+  /** The address is a command on this computer, not a server's URL. */
+  addressIsCommand?: true;
   defaultModel: string;
   /** The key field, if the card has one; `hint` says when it's needed. */
   apiKey: { label: string; hint?: string } | null;
@@ -83,6 +85,21 @@ export const PROVIDER_OPTIONS: readonly {
     urlPlaceholder: "https://api.mistral.ai/v1",
     defaultModel: "mistral-small-2603",
     apiKey: { label: "API key" },
+  },
+  {
+    value: AiProvider.CLAUDE_CLI,
+    name: "Claude Code CLI",
+    vendor: "Anthropic",
+    description: "Claude through the Claude Code CLI, signed in to your Claude account. No API key.",
+    tag: "Your Claude plan · no key",
+    local: false,
+    defaultUrl: "claude",
+    urlPlaceholder: "claude",
+    urlHint:
+      "The `claude` command on the computer Dossier's server runs on, signed in with `claude` once in a terminal. Not found? Put its full path here, e.g. /Users/you/.local/bin/claude. Dossier in Docker can't reach the one on your computer.",
+    addressIsCommand: true,
+    defaultModel: "sonnet",
+    apiKey: null,
   },
 ];
 
