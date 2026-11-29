@@ -1,13 +1,11 @@
 import "server-only";
 
-import { spawn } from "node:child_process";
-import { tmpdir } from "node:os";
-
 import { toJSONSchema, z } from "zod";
 
 import { extractJson } from "@/lib/ai/provider";
 
 import type { IntelConfig } from "../config";
+import { runCommand } from "../exec";
 import { LlmError, type LLMProvider, type LlmRequest, type LlmUsage } from "./types";
 
 type CliConfig = IntelConfig["claudeCli"];
@@ -27,56 +25,6 @@ const resultSchema = z.object({
     .optional(),
   modelUsage: z.record(z.string(), z.unknown()).optional(),
 });
-
-/** Never more than this much of the CLI's output is kept in memory. */
-const MAX_OUTPUT_BYTES = 8_000_000;
-
-/** Runs `command` with `args`, the prompt on its standard input; gives its standard output. */
-export function runCommand(command: string, args: string[], input: string, { timeoutMs, signal }: { timeoutMs: number; signal?: AbortSignal }): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(new LlmError("Cancelled.", "cancelled"));
-    // No shell: the arguments reach the command as they are. Run outside the project, so it reads none of its files.
-    const child = spawn(command, args, { cwd: tmpdir(), stdio: ["pipe", "pipe", "pipe"], env: process.env });
-    let out = "";
-    let err = "";
-    let settled = false;
-    const finish = (action: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      action();
-    };
-    const stop = () => child.kill("SIGKILL");
-    const timer = setTimeout(() => {
-      stop();
-      finish(() => reject(new LlmError("The Claude Code CLI took too long to answer.", "timeout")));
-    }, timeoutMs);
-    const onAbort = () => {
-      stop();
-      finish(() => reject(new LlmError("Cancelled.", "cancelled")));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-      out += chunk;
-      if (out.length > MAX_OUTPUT_BYTES) {
-        stop();
-        finish(() => reject(new LlmError("The Claude Code CLI's answer was too large.")));
-      }
-    });
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (err = (err + chunk).slice(-2000)));
-    child.on("error", (error: NodeJS.ErrnoException) =>
-      finish(() =>
-        reject(new LlmError(error.code === "ENOENT" ? `The command “${command}” wasn't found. Install the Claude Code CLI, or change its command in the module's settings.` : "The Claude Code CLI couldn't start.")),
-      ),
-    );
-    child.on("close", (code) =>
-      finish(() => (code === 0 ? resolve(out) : reject(new LlmError(`The Claude Code CLI stopped with code ${code}.${err ? ` ${err.trim().split("\n").at(-1)}` : ""}`)))),
-    );
-    child.stdin.on("error", () => {});
-    child.stdin.end(input);
-  });
-}
 
 /**
  * The Claude Code CLI as a backend: `claude -p` with the answer's JSON schema,
@@ -110,7 +58,7 @@ export class ClaudeCliProvider implements LLMProvider {
     let usage: LlmUsage = { inputTokens: null, outputTokens: null, model: this.config.model || "claude" };
     // An answer that doesn't fit gets one more try, told what was wrong, as Dossier's own providers do.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const raw = await runCommand(this.config.command, args, prompt, { timeoutMs, signal: request.signal });
+      const raw = await runCommand(this.config.command, args, prompt, { timeoutMs, signal: request.signal, label: "Claude Code CLI" });
       const parsed = parseCliOutput(raw);
       usage = addUsage(usage, parsed.usage);
       const answer = request.schema.safeParse(parsed.value);

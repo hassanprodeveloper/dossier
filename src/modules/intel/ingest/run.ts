@@ -70,10 +70,10 @@ export type IngestResult = { created: string[]; updated: string[]; closed: strin
  * and jobs nobody lists any more are closed. Every source's counts are
  * logged on the run.
  */
-export async function ingest(runId: string, { config, signal, now = new Date(), tiebreak, extraSources }: { config?: IntelConfig; signal?: AbortSignal; now?: Date; tiebreak?: Tiebreak; extraSources?: (config: IntelConfig, signal?: AbortSignal) => Promise<{ jobs: RawJob[]; outcomes: PortalOutcome[] }> } = {}): Promise<IngestResult> {
+export async function ingest(runId: string, { config, signal, now = new Date(), tiebreak, extraSources }: { config?: IntelConfig; signal?: AbortSignal; now?: Date; tiebreak?: Tiebreak; extraSources?: (config: IntelConfig, signal?: AbortSignal, runId?: string | null) => Promise<{ jobs: RawJob[]; outcomes: PortalOutcome[] }> } = {}): Promise<IngestResult> {
   const settings = config ?? (await loadIntelConfig());
   const gathered = await timed(runId, "ingest", async () => {
-    const [portals, sites] = await Promise.all([fetchPortals(settings, { signal, now }), extraSources ? extraSources(settings, signal) : Promise.resolve({ jobs: [] as RawJob[], outcomes: [] as PortalOutcome[] })]);
+    const [portals, sites] = await Promise.all([fetchPortals(settings, { signal, now }), extraSources ? extraSources(settings, signal, runId) : Promise.resolve({ jobs: [] as RawJob[], outcomes: [] as PortalOutcome[] })]);
     return { jobs: [...portals.jobs, ...sites.jobs], outcomes: [...portals.outcomes, ...sites.outcomes] };
   });
   const placed = await timed(runId, "group", async () => {
