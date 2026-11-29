@@ -81,3 +81,14 @@ export const removeSite = action(z.object({ siteId: z.string().min(1) }), async 
   toast("Removed. Jobs already found stay in the pool.");
   return null;
 });
+
+/** Saves a matched job in Positions, through Dossier's own save: it appears there, saved, as if found and saved by hand. */
+export const saveToPositions = action(z.object({ jobId: z.string().min(1) }), async ({ jobId }, { toast }) => {
+  const listing = await prisma.intelJobPosting.findFirst({ where: { jobId, postingId: { not: null } }, orderBy: { firstSeenAt: "asc" } });
+  const posting = listing?.postingId ? await prisma.posting.findUnique({ where: { id: listing.postingId } }) : null;
+  if (!posting) throw new ActionError("This job didn't come from a job portal, so it can't be saved in Positions. Open its posting from the job page.");
+  const { savePosting, foundFromPosting } = await import("@/lib/postings");
+  await savePosting(foundFromPosting(posting));
+  toast("Saved in Positions.");
+  return null;
+});

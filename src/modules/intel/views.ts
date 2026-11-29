@@ -82,3 +82,46 @@ export async function listJobs({ status, q, page }: JobFilter) {
 export async function loadJob(id: string) {
   return prisma.intelJob.findUnique({ where: { id }, include: { postings: { orderBy: { firstSeenAt: "asc" } }, matches: true } });
 }
+
+export type GapRow = { name: string; severity: "must" | "nice" };
+
+/** A stored list of gaps, read leniently (what's stored is the module's own, but a hand-edited row mustn't break a page). */
+export function gapsOf(value: unknown): GapRow[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): GapRow[] => {
+    const { name, severity } = (entry ?? {}) as { name?: unknown; severity?: unknown };
+    return typeof name === "string" ? [{ name, severity: severity === "must" ? "must" : "nice" }] : [];
+  });
+}
+
+export const stringsOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
+
+/** The profile matching is done for: the one chosen, or the first. */
+export async function matchProfileId(chosen: string | null): Promise<string> {
+  const { profileIdOr } = await import("@/lib/profiles");
+  return profileIdOr(chosen);
+}
+
+/** The listed matches (open jobs at or above the threshold), best first. */
+export async function listMatched(profileId: string, limit = 100) {
+  const rows = await prisma.intelMatch.findMany({
+    where: { profileId, listedAt: { not: null }, job: { status: "open" } },
+    orderBy: [{ score: "desc" }, { scoredAt: "desc" }],
+    take: limit,
+    include: { job: { include: { postings: { select: { via: true, source: true, postingId: true } } } } },
+  });
+  return rows.map((match) => ({
+    jobId: match.jobId,
+    score: match.score,
+    title: match.job.title,
+    company: match.job.company,
+    place: match.job.place,
+    remote: match.job.remote,
+    employmentType: match.job.employmentType,
+    sources: [...new Set(match.job.postings.map((posting) => posting.via || posting.source))],
+    matched: stringsOf(match.matched),
+    gaps: gapsOf(match.gaps),
+    canSave: match.job.postings.some((posting) => posting.postingId),
+    listedAt: match.listedAt,
+  }));
+}
