@@ -27,22 +27,26 @@ type Registry = { handlers: Map<PipelineEventType | "*", Set<Handler>> };
 const globalForEvents = globalThis as unknown as { intelEvents?: Registry };
 const registry: Registry = (globalForEvents.intelEvents ??= { handlers: new Map() });
 
+/** What a handler for `T` is given: that kind of event, or any event for "*". */
+type EventOf<T extends PipelineEventType | "*"> = T extends "*" ? PipelineEvent : Extract<PipelineEvent, { type: T }>;
+
 /** Calls `handler` for every event of `type` (or every event, with "*"); returns how to stop. */
-export function on(type: PipelineEventType | "*", handler: Handler): () => void {
+export function on<T extends PipelineEventType | "*">(type: T, handler: (event: EventOf<T>) => Promise<void> | void): () => void {
   const set = registry.handlers.get(type) ?? new Set<Handler>();
-  set.add(handler);
+  set.add(handler as Handler);
   registry.handlers.set(type, set);
-  return () => void set.delete(handler);
+  return () => void set.delete(handler as Handler);
 }
 
 /**
  * Announces an event and waits for its handlers, one at a time in the order
  * they were added: a stage that reacts can announce its own change, and the
  * run waits for the whole chain. A handler that throws is logged and doesn't
- * stop the others (failure isolation), except that `strict` lets it through.
+ * stop the others (failure isolation).
  */
 export async function emit(event: PipelineEvent): Promise<void> {
-  const handlers = [...(registry.handlers.get(event.type) ?? []), ...(registry.handlers.get("*") ?? [])];
+  // Observers (the screens' live feed) hear an event before the stages that react to it, so they hear them in the order they happened.
+  const handlers = [...(registry.handlers.get("*") ?? []), ...(registry.handlers.get(event.type) ?? [])];
   for (const handler of handlers) {
     try {
       await handler(event);

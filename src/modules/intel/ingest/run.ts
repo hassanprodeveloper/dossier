@@ -71,6 +71,7 @@ export type IngestResult = { created: string[]; updated: string[]; closed: strin
  * logged on the run.
  */
 export async function ingest(runId: string, { config, signal, now = new Date(), tiebreak, extraSources }: { config?: IntelConfig; signal?: AbortSignal; now?: Date; tiebreak?: Tiebreak; extraSources?: (config: IntelConfig, signal?: AbortSignal, runId?: string | null) => Promise<{ jobs: RawJob[]; outcomes: PortalOutcome[] }> } = {}): Promise<IngestResult> {
+  signal?.throwIfAborted();
   const settings = config ?? (await loadIntelConfig());
   const gathered = await timed(runId, "ingest", async () => {
     const [portals, sites] = await Promise.all([fetchPortals(settings, { signal, now }), extraSources ? extraSources(settings, signal, runId) : Promise.resolve({ jobs: [] as RawJob[], outcomes: [] as PortalOutcome[] })]);

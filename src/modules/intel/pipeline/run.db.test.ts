@@ -1,0 +1,96 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { FoundPosting } from "@/lib/job-search/search";
+import { createTestClient, resetDatabase } from "@/test/db";
+
+const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
+vi.mock("@/lib/prisma", async () => {
+  const { createTestClient } = await import("@/test/db");
+  db.client = createTestClient();
+  return { prisma: db.client };
+});
+const portals = vi.hoisted(() => ({ found: [] as FoundPosting[] }));
+vi.mock("@/lib/job-search/config", async (original) => ({
+  ...(await original<typeof import("@/lib/job-search/config")>()),
+  loadJobSearchConfig: async () => ({ portals: [{ id: "JSEARCH", on: true }] }),
+}));
+vi.mock("@/lib/posting-searches", async () => {
+  const { keepFound } = await import("@/lib/library");
+  return {
+    runPortals: async (searchId: string, which: string[]) => {
+      for (const id of which) await keepFound(searchId, id, portals.found);
+      await db.client!.postingSearch.update({ where: { id: searchId }, data: { portals: which.map((id) => ({ id, status: "done", found: portals.found.length, next: null, message: null })) } });
+      return 0;
+    },
+  };
+});
+const scoring = vi.hoisted(() => ({ score: vi.fn() }));
+vi.mock("@/lib/scoring", () => ({ loadPostingScorer: async () => scoring.score, loadScoringProfile: async () => ({ data: {}, levels: {}, workplace: {} }) }));
+
+const { executePipeline, runNow } = await import("./run");
+const { on, clearHandlers } = await import("./events");
+const { resetStages } = await import("./stages");
+const { saveIntelConfig } = await import("../settings");
+
+const prisma = () => db.client!;
+const text = Array.from({ length: 60 }, (_, i) => `w${i}`).join(" ");
+const posting = (id: string): FoundPosting => ({ source: "JSEARCH", externalId: id, title: `Designer ${id}`, company: `Co ${id}`, place: "Lahore", remote: false, salary: "", postedAt: null, url: `https://e.example/${id}`, via: "x", description: text, complete: true });
+const fit = (score: number) => ({ data: { score, reasons: [], redFlags: [], breakdown: { factors: [], cap: null, requirements: [{ text: "React", mustHave: true, covered: false, evidence: null, skill: "React" }] } }, scoredWith: "score-posting@3" });
+
+beforeEach(async () => {
+  await resetDatabase(prisma());
+  clearHandlers();
+  resetStages();
+  scoring.score.mockReset();
+  await saveIntelConfig({ enabled: true, threshold: 70, searches: [{ keywords: "designer", place: "", country: "pk", remoteOnly: false }] });
+});
+afterAll(() => prisma().$disconnect());
+
+describe("a whole run", () => {
+  it("fetches, groups, then reacts to what changed: job.created → match → match.changed, in order", async () => {
+    portals.found = [posting("1"), posting("2")];
+    scoring.score.mockResolvedValue(fit(88));
+    const seen: string[] = [];
+    on("*", (event) => void seen.push(event.type));
+    const runId = await runNow("manual");
+    expect(seen).toEqual(["run.started", "job.created", "match.changed", "run.finished"]);
+    const run = await prisma().intelRun.findUniqueOrThrow({ where: { id: runId } });
+    expect(run.status).toBe("done");
+    expect(Object.keys(run.timings as object).toSorted()).toEqual(["group", "ingest", "match"]);
+    expect(await prisma().intelMatch.count({ where: { listedAt: { not: null } } })).toBe(2);
+  });
+
+  it("recomputes only what changed: a second identical run scores nothing and announces nothing new", async () => {
+    portals.found = [posting("1")];
+    scoring.score.mockResolvedValue(fit(88));
+    await runNow("manual");
+    const seen: string[] = [];
+    on("*", (event) => void seen.push(event.type));
+    await saveIntelConfig({ limits: { sourceRequestsPerDay: 50, maxLlmCallsPerRun: 60, maxTokensPerRun: 400_000, maxResearchPerRun: 5, maxScoresPerRun: 40 } });
+    await runNow("manual");
+    expect(scoring.score).toHaveBeenCalledOnce();
+    expect(seen).toEqual(["run.started", "run.finished"]);
+  });
+
+  it("keeps to the run's allowance of scores across the whole run", async () => {
+    portals.found = [posting("1"), posting("2"), posting("3")];
+    scoring.score.mockResolvedValue(fit(88));
+    await saveIntelConfig({ limits: { sourceRequestsPerDay: 50, maxLlmCallsPerRun: 60, maxTokensPerRun: 400_000, maxResearchPerRun: 5, maxScoresPerRun: 2 } });
+    await runNow("manual");
+    expect(scoring.score).toHaveBeenCalledTimes(2);
+  });
+
+  it("ends the run as failed, and announces it, when the fetch itself blows up", async () => {
+    portals.found = [posting("1")];
+    await prisma().intelRun.deleteMany();
+    const failing = await prisma().intelRun.create({ data: { trigger: "manual", timings: {} } });
+    const seen: string[] = [];
+    on("*", (event) => void seen.push(event.type));
+    // An aborted signal stops it at the first await.
+    const controller = new AbortController();
+    controller.abort();
+    await expect(executePipeline(failing.id, { signal: controller.signal })).rejects.toBeTruthy();
+    expect((await prisma().intelRun.findUniqueOrThrow({ where: { id: failing.id } })).status).toBe("cancelled");
+    expect(seen.at(-1)).toBe("run.finished");
+  });
+});
