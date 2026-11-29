@@ -88,7 +88,10 @@ export async function runRecipe(
     if (recipe.strategy === "llm-extract") {
       if (!read) return { jobs: [], pagesRead, error: "No language model is available to read this site.", trace };
       try {
-        for (const job of await read(page.text, page.url)) (add(job), found++);
+        for (const job of await read(page.text, page.url)) {
+          add(job);
+          found++;
+        }
       } catch (error) {
         if (error instanceof LlmError && error.kind === "budget") {
           trace.push("The run's language-model limit was reached.");
@@ -99,7 +102,10 @@ export async function runRecipe(
     } else if (!page.html) {
       return { jobs: [...jobs.values()], pagesRead, error: "This site's pages came back as text only, which only the model strategy can read.", trace };
     } else if (recipe.strategy === "jsonld-page") {
-      for (const job of jobsFromJsonLd(page.html, page.url)) (add(job), found++);
+      for (const job of jobsFromJsonLd(page.html, page.url)) {
+        add(job);
+        found++;
+      }
     } else if (recipe.strategy === "jsonld-linked") {
       for (const link of jobLinks(page.html, page.url, recipe.linkPattern)) {
         if (detailsLeft <= 0) break;
@@ -107,7 +113,10 @@ export async function runRecipe(
         signal?.throwIfAborted();
         const detail = await fetch(link, signal);
         if (!detail.ok || !detail.page.html) continue;
-        for (const job of jobsFromJsonLd(detail.page.html, detail.page.url).slice(0, 1)) (add({ ...job, url: job.url === detail.page.url ? link : job.url }), found++);
+        for (const job of jobsFromJsonLd(detail.page.html, detail.page.url).slice(0, 1)) {
+          add({ ...job, url: job.url === detail.page.url ? link : job.url });
+          found++;
+        }
       }
     } else {
       const listed = jobsFromList(page.html, page.url, recipe);

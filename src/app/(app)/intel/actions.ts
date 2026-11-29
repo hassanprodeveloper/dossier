@@ -8,6 +8,10 @@ import { backendSchema, intelConfigSchema } from "@/modules/intel/config";
 import { llmFor, LlmError } from "@/modules/intel/llm";
 import { loadIntelConfig, saveIntelConfig } from "@/modules/intel/settings";
 import { startRun } from "@/modules/intel/start";
+import { learnSiteJob, siteJobKey } from "@/modules/intel/jobs";
+import { addSite } from "@/modules/intel/sites/store";
+import { startJob } from "@/lib/jobs/runner";
+import { prisma } from "@/lib/prisma";
 
 /** Saves the module's settings. */
 export const saveSettings = action(intelConfigSchema, async (config, { toast }) => {
@@ -44,4 +48,36 @@ export const fetchNow = action(z.object({}), async () => {
   if (!started) throw new ActionError("Job intelligence is switched off.");
   revalidatePath("/intel/runs");
   return started;
+});
+
+/** Adds a site by its address and starts learning how to read its jobs; gives the job to follow. */
+export const addSiteAction = action(z.object({ url: z.string().trim().min(1).max(500) }), async ({ url }, { toast }) => {
+  const added = await addSite(url);
+  if (!added.ok) throw new ActionError(added.reason);
+  const jobId = await startJob(learnSiteJob, { siteId: added.id }, { key: siteJobKey(added.id) });
+  revalidatePath("/intel/sites");
+  toast("Added. Learning how to read its jobs…");
+  return { siteId: added.id, jobId };
+});
+
+/** Learns a site again, after it broke or changed. */
+export const relearnSite = action(z.object({ siteId: z.string().min(1) }), async ({ siteId }) => {
+  const site = await prisma.intelSite.findUnique({ where: { id: siteId }, select: { id: true } });
+  if (!site) throw new ActionError("That site was removed.");
+  const jobId = await startJob(learnSiteJob, { siteId }, { key: siteJobKey(siteId) });
+  revalidatePath("/intel/sites");
+  return { siteId, jobId };
+});
+
+export const setSiteEnabled = action(z.object({ siteId: z.string().min(1), enabled: z.boolean() }), async ({ siteId, enabled }) => {
+  await prisma.intelSite.updateMany({ where: { id: siteId }, data: { enabled } });
+  revalidatePath("/intel/sites");
+  return null;
+});
+
+export const removeSite = action(z.object({ siteId: z.string().min(1) }), async ({ siteId }, { toast }) => {
+  await prisma.intelSite.deleteMany({ where: { id: siteId } });
+  revalidatePath("/intel/sites");
+  toast("Removed. Jobs already found stay in the pool.");
+  return null;
 });
