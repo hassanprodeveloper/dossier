@@ -25,7 +25,7 @@ export function absolute(link: string | undefined, base: string): string {
 }
 
 /** A stable id for a job without one of its own: its address, without fragment and tracking. */
-export function idFromLink(link: string): string {
+function idFromLink(link: string): string {
   try {
     const url = new URL(link);
     url.hash = "";

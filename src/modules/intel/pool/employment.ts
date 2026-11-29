@@ -12,7 +12,7 @@ const answerSchema = z.object({
 });
 
 /** Jobs asked about in one call. */
-export const EMPLOYMENT_BATCH = 25;
+const EMPLOYMENT_BATCH = 25;
 
 /**
  * The fallback for a job whose posting doesn't say its employment type in
