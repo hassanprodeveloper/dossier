@@ -53,7 +53,7 @@ describe("a whole run", () => {
     const seen: string[] = [];
     on("*", (event) => void seen.push(event.type));
     const runId = await runNow("manual");
-    expect(seen).toEqual(["run.started", "job.created", "match.changed", "aggregates.changed", "run.finished"]);
+    expect(seen).toEqual(["run.started", "job.created", "match.changed", "companies.due", "pool.settled", "aggregates.changed", "run.finished"]);
     const run = await prisma().intelRun.findUniqueOrThrow({ where: { id: runId } });
     expect(run.status).toBe("done");
     expect(Object.keys(run.timings as object).toSorted()).toEqual(["aggregate", "group", "ingest", "match", "path", "research"]);
@@ -69,7 +69,7 @@ describe("a whole run", () => {
     await saveIntelConfig({ limits: { sourceRequestsPerDay: 50, maxLlmCallsPerRun: 60, maxTokensPerRun: 400_000, maxResearchPerRun: 5, maxScoresPerRun: 40 } });
     await runNow("manual");
     expect(scoring.score).toHaveBeenCalledOnce();
-    expect(seen).toEqual(["run.started", "run.finished"]);
+    expect(seen).toEqual(["run.started", "companies.due", "pool.settled", "aggregates.changed", "run.finished"]);
   });
 
   it("keeps to the run's allowance of scores across the whole run", async () => {
@@ -92,5 +92,68 @@ describe("a whole run", () => {
     await expect(executePipeline(failing.id, { signal: controller.signal })).rejects.toBeTruthy();
     expect((await prisma().intelRun.findUniqueOrThrow({ where: { id: failing.id } })).status).toBe("cancelled");
     expect(seen.at(-1)).toBe("run.finished");
+  });
+
+  it("scores what an earlier run left unscored, a few at a time, until all are", async () => {
+    portals.found = [posting("1"), posting("2"), posting("3")];
+    scoring.score.mockResolvedValue(fit(88));
+    await saveIntelConfig({ limits: { sourceRequestsPerDay: 50, maxLlmCallsPerRun: 60, maxTokensPerRun: 400_000, maxResearchPerRun: 5, maxScoresPerRun: 2 } });
+    await runNow("manual");
+    expect(await prisma().intelMatch.count()).toBe(2);
+    await runNow("manual");
+    expect(await prisma().intelMatch.count()).toBe(3);
+    expect(scoring.score).toHaveBeenCalledTimes(3);
+    await runNow("manual");
+    expect(scoring.score).toHaveBeenCalledTimes(3);
+  });
+
+  it("applies a changed threshold to jobs already scored, without scoring them again", async () => {
+    portals.found = [posting("1")];
+    scoring.score.mockResolvedValue(fit(75));
+    await runNow("manual");
+    expect(await prisma().intelMatch.count({ where: { listedAt: { not: null } } })).toBe(1);
+    await saveIntelConfig({ threshold: 90, limits: { sourceRequestsPerDay: 50, maxLlmCallsPerRun: 60, maxTokensPerRun: 400_000, maxResearchPerRun: 5, maxScoresPerRun: 40 } });
+    await runNow("manual");
+    expect(await prisma().intelMatch.count({ where: { listedAt: { not: null } } })).toBe(0);
+    expect(scoring.score).toHaveBeenCalledOnce();
+  });
+
+  it("matches a job again when the filters now let it through", async () => {
+    portals.found = [{ ...posting("1"), place: "Karachi" }];
+    scoring.score.mockResolvedValue(fit(88));
+    await runNow("manual");
+    expect(await prisma().intelMatch.findFirstOrThrow()).toMatchObject({ filteredOut: expect.any(String), listedAt: null });
+    await saveIntelConfig({ filters: { remote: true, onsitePlaces: ["Lahore", "Karachi"], employmentTypes: ["full-time", "part-time"], allowUnknownEmployment: true }, limits: { sourceRequestsPerDay: 50, maxLlmCallsPerRun: 60, maxTokensPerRun: 400_000, maxResearchPerRun: 5, maxScoresPerRun: 40 } });
+    await runNow("manual");
+    expect(await prisma().intelMatch.findFirstOrThrow()).toMatchObject({ filteredOut: null, score: 88 });
+  });
+
+  it("scores again when the profile's skills change", async () => {
+    portals.found = [posting("1")];
+    scoring.score.mockResolvedValue(fit(88));
+    await runNow("manual");
+    await saveIntelConfig({ limits: { sourceRequestsPerDay: 50, maxLlmCallsPerRun: 60, maxTokensPerRun: 400_000, maxResearchPerRun: 5, maxScoresPerRun: 40 } });
+    await runNow("manual");
+    expect(scoring.score).toHaveBeenCalledOnce();
+    await prisma().skill.create({ data: { profileId: "first", name: "Rust" } });
+    await runNow("manual");
+    expect(scoring.score).toHaveBeenCalledTimes(2);
+  });
+
+  it("ends a run as failed when every source failed or there was nothing to fetch", async () => {
+    portals.found = [];
+    await saveIntelConfig({ searches: [] });
+    const none = await runNow("manual");
+    expect(await prisma().intelRun.findUniqueOrThrow({ where: { id: none } })).toMatchObject({ status: "failed", error: expect.stringContaining("Nothing to fetch") });
+  });
+
+  it("stops the stages, and ends cancelled, when the run is cancelled between them", async () => {
+    portals.found = [posting("1")];
+    scoring.score.mockResolvedValue(fit(88));
+    const controller = new AbortController();
+    on("job.created", () => controller.abort());
+    const failing = await prisma().intelRun.create({ data: { trigger: "manual", timings: {} } });
+    await expect(executePipeline(failing.id, { signal: controller.signal })).rejects.toBeTruthy();
+    expect((await prisma().intelRun.findUniqueOrThrow({ where: { id: failing.id } })).status).toBe("cancelled");
   });
 });

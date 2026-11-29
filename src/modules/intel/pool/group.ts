@@ -82,7 +82,7 @@ const sideOf = (job: { url: string; company: string; title: string; place: strin
  * new job. Idempotent: running the same fetch again changes nothing but the
  * last-seen times.
  */
-export async function placeJob(raw: RawJob, { now = new Date(), tiebreak }: { now?: Date; tiebreak?: Tiebreak } = {}): Promise<{ placement: Placement; jobId: string; changed: boolean }> {
+export async function placeJob(raw: RawJob, { now = new Date(), tiebreak, staleDays }: { now?: Date; tiebreak?: Tiebreak; staleDays?: number } = {}): Promise<{ placement: Placement; jobId: string; changed: boolean }> {
   const employmentType = raw.employmentType && raw.employmentType !== "unknown" ? raw.employmentType : detectEmploymentType(raw.title, raw.description);
 
   const known = await prisma.intelJobPosting.findUnique({ where: { source_externalId: { source: raw.source, externalId: raw.externalId } } });
@@ -97,7 +97,7 @@ export async function placeJob(raw: RawJob, { now = new Date(), tiebreak }: { no
         employmentType: employmentType !== "unknown" ? employmentType : known.employmentType,
       },
     });
-    const changed = await refreshJob(known.jobId, now);
+    const changed = await refreshJob(known.jobId, now, staleDays);
     return { placement: "seen", jobId: known.jobId, changed };
   }
 
@@ -147,7 +147,7 @@ export async function placeJob(raw: RawJob, { now = new Date(), tiebreak }: { no
 
   if (target) {
     await prisma.intelJobPosting.create({ data: { ...posting, jobId: target } });
-    const changed = await refreshJob(target, now);
+    const changed = await refreshJob(target, now, staleDays);
     return { placement: "merged", jobId: target, changed };
   }
   const job = await prisma.intelJob.create({
@@ -177,7 +177,7 @@ export async function placeJob(raw: RawJob, { now = new Date(), tiebreak }: { no
  * give. Its hash changes when what scoring reads does; says whether it did
  * (or the job was closed), which is what "updated" means.
  */
-async function refreshJob(jobId: string, now = new Date()): Promise<boolean> {
+async function refreshJob(jobId: string, now = new Date(), staleDays?: number): Promise<boolean> {
   const job = await prisma.intelJob.findUnique({ where: { id: jobId }, include: { postings: true } });
   if (!job || job.postings.length === 0) return false;
   const fullest = job.postings.reduce((best, posting) => (posting.description.length > best.description.length ? posting : best));
@@ -186,12 +186,17 @@ async function refreshJob(jobId: string, now = new Date()): Promise<boolean> {
   const employmentType = (job.postings.find((posting) => posting.employmentType !== "unknown")?.employmentType ?? "unknown") as EmploymentType;
   const next = { title: job.title, company: job.company, place, remote, employmentType, description: fullest.description };
   const hash = contentHash(next);
+  // A listing the sources keep returning, though every listing of it was posted longer ago than `staleDays`, doesn't reopen
+  // a job closed for being old: it would close again at once, on every run.
+  const before = staleDays === undefined ? null : new Date(now.getTime() - staleDays * 86_400_000);
+  const stale = before !== null && job.postings.every((posting) => posting.postedAt !== null && posting.postedAt < before);
+  const reopen = job.status !== "open" && !stale;
   await prisma.intelJob.update({
     where: { id: jobId },
-    data: { ...next, placeKey: cityKey(place), contentHash: hash, lastSeenAt: now, status: "open", closedAt: null },
+    data: { ...next, placeKey: cityKey(place), contentHash: hash, lastSeenAt: now, ...(stale || job.status === "open" ? {} : { status: "open", closedAt: null }) },
   });
   // Changed: what scoring reads is different, or the job was closed and is open again.
-  return hash !== job.contentHash || job.status !== "open";
+  return hash !== job.contentHash || reopen;
 }
 
 /**

@@ -118,3 +118,26 @@ describe("the fuzzy layer", () => {
     expect(fuzzyMatch(side({ place: "", remote: false }), side({ place: "", remote: false }))).toBeNull();
   });
 });
+
+describe("an old listing the sources keep returning", () => {
+  it("stays closed instead of reopening and closing again on every run", async () => {
+    const old = { ...base, postedAt: new Date("2026-09-01T00:00:00Z") };
+    const { jobId } = await placeJob(old, { now: NOW, staleDays: 30 });
+    expect(await closeStale(30, NOW)).toEqual([jobId]);
+    const closedAt = (await prisma().intelJob.findUniqueOrThrow({ where: { id: jobId } })).closedAt;
+    const later = new Date(NOW.getTime() + 3_600_000);
+    const again = await placeJob(old, { now: later, staleDays: 30 });
+    expect(again.changed).toBe(false);
+    expect(await closeStale(30, later)).toEqual([]);
+    const job = await prisma().intelJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(job).toMatchObject({ status: "closed", closedAt });
+  });
+
+  it("still reopens when a listing that isn't old shows up", async () => {
+    const { jobId } = await placeJob({ ...base, postedAt: new Date("2026-09-01T00:00:00Z") }, { now: NOW, staleDays: 30 });
+    await closeStale(30, NOW);
+    const fresh = await placeJob({ ...base, source: "ADZUNA", externalId: "n", url: "https://n.example", postedAt: new Date("2026-11-30T00:00:00Z") }, { now: NOW, staleDays: 30 });
+    expect(fresh).toMatchObject({ placement: "merged", jobId, changed: true });
+    expect((await prisma().intelJob.findUniqueOrThrow({ where: { id: jobId } })).status).toBe("open");
+  });
+});

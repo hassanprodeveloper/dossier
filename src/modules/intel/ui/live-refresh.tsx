@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 /** Events worth redrawing the screen for; a stage finishing is too frequent. */
-const REFRESH_ON = new Set(["run.finished", "job.created", "job.closed", "match.changed", "company.researched", "aggregates.changed", "path.generated"]);
+const REFRESH_ON = new Set(["run.finished", "job.created", "job.updated", "job.closed", "match.changed", "company.researched", "aggregates.changed", "path.generated"]);
 const DEBOUNCE_MS = 800;
 
 /**

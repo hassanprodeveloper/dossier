@@ -33,7 +33,7 @@ export async function timed<T>(runId: string, stage: Stage, work: () => Promise<
 type Counts = { created: number; duplicate: number; failed: number };
 
 /** Puts listings in the pool, counting by source; one that fails to place is counted, not fatal. */
-async function placeAll(jobs: readonly RawJob[], { now, tiebreak, signal }: { now: Date; tiebreak?: Tiebreak; signal?: AbortSignal }): Promise<{ bySource: Map<string, Counts>; updated: Set<string>; created: Set<string> }> {
+async function placeAll(jobs: readonly RawJob[], { now, tiebreak, signal, staleDays }: { now: Date; tiebreak?: Tiebreak; signal?: AbortSignal; staleDays?: number }): Promise<{ bySource: Map<string, Counts>; updated: Set<string>; created: Set<string> }> {
   const bySource = new Map<string, Counts>();
   const updated = new Set<string>();
   const created = new Set<string>();
@@ -42,7 +42,7 @@ async function placeAll(jobs: readonly RawJob[], { now, tiebreak, signal }: { no
     const counts = bySource.get(job.source) ?? { created: 0, duplicate: 0, failed: 0 };
     bySource.set(job.source, counts);
     try {
-      const { placement, jobId, changed }: { placement: Placement; jobId: string; changed: boolean } = await placeJob(job, { now, tiebreak });
+      const { placement, jobId, changed }: { placement: Placement; jobId: string; changed: boolean } = await placeJob(job, { now, tiebreak, staleDays });
       if (placement === "created") {
         counts.created++;
         created.add(jobId);
@@ -62,7 +62,7 @@ async function placeAll(jobs: readonly RawJob[], { now, tiebreak, signal }: { no
 }
 
 /** What a fetch changed in the pool: the events that follow it are about these ids. */
-export type IngestResult = { created: string[]; updated: string[]; closed: string[] };
+export type IngestResult = { created: string[]; updated: string[]; closed: string[]; sources: number; failedSources: number };
 
 /**
  * The fetch and grouping of a run: every source is asked (one that fails
@@ -78,7 +78,7 @@ export async function ingest(runId: string, { config, signal, now = new Date(), 
     return { jobs: [...portals.jobs, ...sites.jobs], outcomes: [...portals.outcomes, ...sites.outcomes] };
   });
   const placed = await timed(runId, "group", async () => {
-    const result = await placeAll(gathered.jobs, { now, tiebreak, signal });
+    const result = await placeAll(gathered.jobs, { now, tiebreak, signal, staleDays: settings.staleDays });
     const closed = await closeStale(settings.staleDays, now);
     return { ...result, closed };
   });
@@ -94,7 +94,13 @@ export async function ingest(runId: string, { config, signal, now = new Date(), 
     await prisma.intelRunSource.create({ data: { runId, source, label: source, status: "done", fetched: counts.created + counts.duplicate + counts.failed, created: counts.created, duplicate: counts.duplicate, failed: counts.failed, finishedAt: new Date() } });
   }
   await pruneBudget(now).catch(() => {});
-  return { created: [...placed.created], updated: [...placed.updated], closed: placed.closed };
+  return {
+    created: [...placed.created],
+    updated: [...placed.updated],
+    closed: placed.closed,
+    sources: gathered.outcomes.length,
+    failedSources: gathered.outcomes.filter((outcome) => outcome.status === "failed").length,
+  };
 }
 
 /** Starts a run's record. */

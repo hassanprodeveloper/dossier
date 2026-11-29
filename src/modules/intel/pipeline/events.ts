@@ -16,6 +16,8 @@ export type PipelineEvent =
   | { type: "job.closed"; runId: string; jobIds: string[] }
   | { type: "match.changed"; runId: string; jobIds: string[] }
   | { type: "company.researched"; runId: string; companyKeys: string[] }
+  | { type: "companies.due"; runId: string; jobIds: string[] }
+  | { type: "pool.settled"; runId: string }
   | { type: "aggregates.changed"; runId: string }
   | { type: "path.generated"; runId: string; pathId: string }
   | { type: "stage.done"; runId: string; stage: Stage; ms: number }
@@ -62,3 +64,10 @@ export async function emit(event: PipelineEvent): Promise<void> {
 export function clearHandlers(): void {
   registry.handlers.clear();
 }
+
+const runSignals = new Map<string, AbortSignal>();
+
+/** The signal of a run under way, for the stages that react to its events: cancelling the run stops them too. */
+export const signalFor = (runId: string): AbortSignal | undefined => runSignals.get(runId);
+export const trackRun = (runId: string, signal: AbortSignal | undefined): void => void (signal ? runSignals.set(runId, signal) : runSignals.delete(runId));
+export const untrackRun = (runId: string): void => void runSignals.delete(runId);
