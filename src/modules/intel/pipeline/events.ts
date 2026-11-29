@@ -55,7 +55,8 @@ export async function emit(event: PipelineEvent): Promise<void> {
     try {
       await handler(event);
     } catch (error) {
-      logServerError(`intel ${event.type}`, error);
+      // A stage stopped because its run was cancelled isn't a fault.
+      if (!signalFor(event.runId)?.aborted) logServerError(`intel ${event.type}`, error);
     }
   }
 }

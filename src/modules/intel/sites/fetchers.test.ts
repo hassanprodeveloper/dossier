@@ -47,7 +47,10 @@ describe("the HTTP fetcher", () => {
   it("never asks a blocked site, or one whose robots.txt says no", async () => {
     expect(await httpFetcher("https://www.linkedin.com/jobs")).toMatchObject({ ok: false, refused: true, error: expect.stringContaining("doesn't allow") });
     web.robots = false;
-    expect(await httpFetcher("https://other.example.com/jobs")).toMatchObject({ ok: false, error: expect.stringContaining("robots.txt") });
+    // Not "refused": a robots.txt that says no, or can't be read, only means the page can't be vouched for.
+    const noRobots = await httpFetcher("https://other.example.com/jobs");
+    expect(noRobots).toMatchObject({ ok: false, error: expect.stringContaining("robots.txt") });
+    expect((noRobots as { refused?: boolean }).refused).toBe(false);
     expect(web.page).not.toHaveBeenCalled();
   });
 });

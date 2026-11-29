@@ -129,20 +129,13 @@ export async function pruneOrphans(): Promise<number> {
   return matches.count + paths.count;
 }
 
-/** How long the module keeps its run logs and the searches it made in Dossier's library. */
+/** How long the module keeps its run logs. */
 const KEEP_RUNS_DAYS = 90;
-const KEEP_SEARCHES_DAYS = 30;
 
-/**
- * Old logs go: runs (with their per-source counts) and language-model calls
- * after 90 days, the searches a run made in Dossier's library (marked
- * "Job intelligence", so Positions' lists don't show them) after 30. The
- * postings those searches found are Dossier's, and stay.
- */
+/** Old logs go: runs (with their per-source counts) and language-model calls, after 90 days. */
 export async function pruneOld(now = new Date()): Promise<number> {
   const days = (count: number) => new Date(now.getTime() - count * 86_400_000);
   const runs = await prisma.intelRun.deleteMany({ where: { startedAt: { lt: days(KEEP_RUNS_DAYS) } } });
   const calls = await prisma.intelLlmCall.deleteMany({ where: { createdAt: { lt: days(KEEP_RUNS_DAYS) } } });
-  const searches = await prisma.postingSearch.deleteMany({ where: { agentSearchName: "Job intelligence", createdAt: { lt: days(KEEP_SEARCHES_DAYS) } } });
-  return runs.count + calls.count + searches.count;
+  return runs.count + calls.count;
 }

@@ -22,8 +22,8 @@ It is **off by default** (Intelligence → Settings → *Switch on job intellige
 
 ### What the module writes in Dossier's own tables, while it's on
 
-- Each fetch makes a search per query in your settings (`PostingSearch`, marked "Job intelligence", so Positions' lists don't show them) and what portals return goes into the library (`Posting`) as for any search: those postings appear in Positions like any found by hand. The searches are removed after 30 days; the postings stay.
-- Settings and bookkeeping in the `Setting` table: `intel.config`, `intel.profileFingerprint`, `intel.snapshotProfile`.
+- **Nothing in the library, searches or Positions.** Portals are asked through Dossier's source engine (`askSource`), read-only; the module keeps its own copy of every listing (`IntelJobPosting`). So the job agent's and Positions' screens, counts and "found by" labels are as they were. A job reaches Positions only when you press **Save to Positions**, which calls Dossier's own save.
+- Settings and bookkeeping in the `Setting` table: `intel.config`, `intel.profileFingerprint:<profile id>`, `intel.snapshotProfile`.
 - Calls through the Dossier backend are counted on the Usage screen under "Reading postings" (a module can't add a task label there).
 - Its own run logs and call logs are removed after 90 days.
 
@@ -39,7 +39,7 @@ timer (09:00 / 21:00 Asia/Karachi) or "Fetch now"
   → job.closed → aggregate
 ```
 
-Each stage handles only the ids an event names. Besides the jobs a fetch changed, each run also matches the open jobs that are still unmatched (a run's allowance of scores ran out, a one-off failure), stale (their text, the profile's skills or levels, or your filters changed) and re-lists by the threshold, so nothing waits for its text to change. Companies of listed matches whose profile is missing or 30 days old are researched on every run, within the run's allowance. Events are in-process (`pipeline/events.ts`) and also stream to the screens (`/api/intel/events`) so they refresh themselves.
+Each stage handles only the ids an event names. Besides the jobs a fetch changed, each run also matches the open jobs that are still unmatched (a run's allowance of scores ran out, a one-off failure; a job that keeps failing waits 30 minutes, then longer each time up to a day, and a run stops after three failures in a row), stale (their text, the profile's skills or levels, or your filters changed) and re-lists by the threshold, so nothing waits for its text to change. Companies of listed matches whose profile is missing or 30 days old are researched on every run, within the run's allowance. Events are in-process (`pipeline/events.ts`) and also stream to the screens (`/api/intel/events`) so they refresh themselves.
 
 ## Language-model backends
 

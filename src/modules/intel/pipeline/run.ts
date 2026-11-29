@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { logServerError } from "@/lib/log";
+import { profileIdOr } from "@/lib/profiles";
 import { prisma } from "@/lib/prisma";
 
 import { createRun, finishRun, ingest, pruneOld, pruneOrphans } from "../ingest/run";
@@ -62,7 +63,7 @@ export async function executePipeline(
     signal?.throwIfAborted();
     await step?.("Updating the pool");
     // New jobs whose posting doesn't say full-time or part-time get one question to the model, within the run's limits.
-    await classifyUnknownEmployment(result.created, { llm: await llmFor("employment-type", { runId, config }) }).catch((error: unknown) => {
+    await classifyUnknownEmployment({ llm: await llmFor("employment-type", { runId, config }) }).catch((error: unknown) => {
       if (!(error instanceof LlmError)) logServerError("intel employment", error);
     });
     // What's still waiting to be matched from before joins what's new; a job in both is matched once.
@@ -75,7 +76,7 @@ export async function executePipeline(
     signal?.throwIfAborted();
     if (result.closed.length > 0) await emit({ type: "job.closed", runId, jobIds: result.closed });
     // Companies of matches that are listed but never got researched (the run's allowance ran out) or whose profile is 30 days old.
-    await emit({ type: "companies.due", runId, jobIds: await listedJobIds() });
+    await emit({ type: "companies.due", runId, jobIds: await listedJobIds(await profileIdOr(config.profileId)) });
     signal?.throwIfAborted();
     await emit({ type: "pool.settled", runId });
     signal?.throwIfAborted();
@@ -96,9 +97,9 @@ export async function executePipeline(
   }
 }
 
-/** The ids of open jobs that are listed matches: the companies of these may need researching. */
-async function listedJobIds(): Promise<string[]> {
-  return (await prisma.intelMatch.findMany({ where: { listedAt: { not: null }, job: { status: "open" } }, select: { jobId: true } })).map((match) => match.jobId);
+/** The ids of open jobs that are listed matches for the profile: the companies of these may need researching. */
+async function listedJobIds(profileId: string): Promise<string[]> {
+  return (await prisma.intelMatch.findMany({ where: { profileId, listedAt: { not: null }, job: { status: "open" } }, select: { jobId: true } })).map((match) => match.jobId);
 }
 
 /** Starts a run's record, then runs it. For tests and the job; the screens start the job. */

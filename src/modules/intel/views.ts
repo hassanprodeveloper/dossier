@@ -2,6 +2,8 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 
+import { companyKey, titleKey } from "./pool/text";
+
 const PAGE_SIZE = 25;
 
 export type RunRow = {
@@ -52,11 +54,12 @@ export type JobFilter = { status: "open" | "closed" | "all"; q: string; page: nu
 
 /** A page of the pool, newest listings first. */
 export async function listJobs({ status, q, page }: JobFilter) {
-  const searchKey = q.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  // Both keys, since "acme ltd" is a company's key without its "ltd" and a title's with all its words.
+  const [wantTitle, wantCompany] = [titleKey(q), companyKey(q)];
   const where = {
     ...(status === "all" ? {} : { status }),
     // On the stored keys (lower case, plain letters), so a search finds the same on PostgreSQL, where `contains` is case-sensitive, and SQLite.
-    ...(searchKey ? { OR: [{ titleKey: { contains: searchKey } }, { companyKey: { contains: searchKey } }] } : {}),
+    ...(wantTitle ? { OR: [{ titleKey: { contains: wantTitle } }, { companyKey: { contains: wantCompany || wantTitle } }] } : {}),
   };
   const [rows, total] = await Promise.all([
     prisma.intelJob.findMany({ where, orderBy: { lastSeenAt: "desc" }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: { postings: { select: { source: true, via: true } }, matches: { select: { score: true } } } }),
@@ -113,7 +116,7 @@ export async function listMatched(profileId: string, limit = 100) {
     where: { profileId, listedAt: { not: null }, job: { status: "open" } },
     orderBy: [{ score: "desc" }, { scoredAt: "desc" }],
     take: limit,
-    include: { job: { include: { postings: { select: { via: true, source: true, postingId: true } } } } },
+    include: { job: { include: { postings: { select: { via: true, source: true } } } } },
   });
   return rows.map((match) => ({
     jobId: match.jobId,
@@ -126,7 +129,8 @@ export async function listMatched(profileId: string, limit = 100) {
     sources: [...new Set(match.job.postings.map((posting) => posting.via || posting.source))],
     matched: stringsOf(match.matched),
     gaps: gapsOf(match.gaps),
-    canSave: match.job.postings.some((posting) => posting.postingId),
+    // A portal's posting can be saved in Positions; a site's can only be opened.
+    canSave: match.job.postings.some((posting) => !posting.source.startsWith("site:")),
     listedAt: match.listedAt,
   }));
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { detailText, jobLinks, jobsFromJsonLd, jobsFromList, wildcardMatcher } from "./extract";
+import { detailText, jobLinks, jobsFromJsonLd, jobsFromList, matchesLinkPattern } from "./extract";
 import { checkSiteAddress } from "./policy";
 import { listingPages, siteRecipeSchema } from "./recipe";
 
@@ -101,16 +101,26 @@ describe("links and detail text", () => {
 });
 
 describe("link patterns", () => {
-  it("match literally with * for anything but a slash, and can't be made to backtrack", () => {
-    const matcher = wildcardMatcher("/jobs/*/apply")!;
-    expect(matcher.test("https://x.example/jobs/123/apply")).toBe(true);
-    expect(matcher.test("https://x.example/jobs/1/2/apply")).toBe(false);
-    expect(wildcardMatcher("a.b")!.test("axb")).toBe(false);
-    expect(wildcardMatcher("(a+)+$")!.test("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")).toBe(false);
-    const started = performance.now();
-    wildcardMatcher("*a*a*a")!.test(`${"a".repeat(2000)}!`);
-    expect(performance.now() - started).toBeLessThan(500);
-    expect(wildcardMatcher("*a*a*a*a")).toBeNull();
+  it("match literally with * for anything but a slash", () => {
+    expect(matchesLinkPattern("/jobs/*/apply", "https://x.example/jobs/123/apply")).toBe(true);
+    expect(matchesLinkPattern("/jobs/*/apply", "https://x.example/jobs/1/2/apply")).toBe(false);
+    expect(matchesLinkPattern("a.b", "axb")).toBe(false);
+    expect(matchesLinkPattern("/JOBS/", "https://x.example/jobs/1")).toBe(true);
+    expect(matchesLinkPattern("", "anything")).toBe(true);
+    expect(matchesLinkPattern("(a+)+$", "aaaaaaaaaaaaaaaaaaaa!")).toBe(false);
+  });
+
+  it("refuse more than three wildcards", () => {
+    expect(matchesLinkPattern("*a*a*a*a", "aaaa")).toBe(false);
+  });
+
+  it("stay fast on the inputs that make a backtracking regex take seconds: a final literal that never appears", () => {
+    const worst = `https://x.com/${"a".repeat(1986)}`;
+    for (const pattern of ["*a*a*b", "a*a*a*b", "*a*a*a", "/*a*a*b"]) {
+      const started = performance.now();
+      matchesLinkPattern(pattern, worst);
+      expect(performance.now() - started).toBeLessThan(250);
+    }
   });
 });
 

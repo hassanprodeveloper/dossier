@@ -36,7 +36,8 @@ const plain = (text: string): string => ` ${text.normalize("NFKD").replace(/\p{M
  * of it ("verified"). Dropped: a page that reads but doesn't name the company,
  * one that fails to load (a 404 is what an invented link looks like), and any
  * past the limit. Kept, flagged unchecked: only a page Dossier itself chose
- * not to open (a site that forbids automated reading, robots.txt). Gives each
+ * not to open (a site that forbids automated reading). A robots.txt that says
+ * no or can't be read is a failure to load. Gives each
  * address's verdict; null means the claim loses that source.
  */
 export async function verifyUrls(urls: readonly string[], companyName: string, fetcher: Fetcher): Promise<Map<string, Source | null>> {
@@ -62,7 +63,8 @@ export async function verifyUrls(urls: readonly string[], companyName: string, f
     else {
       const text = plain(page.page.text);
       const onTheirSite = new URL(url).hostname.toLowerCase().includes(key.trim().replace(/ /g, ""));
-      const named = text.includes(full) || (key.trim() !== "" && text.includes(key) && (distinctive || onTheirSite));
+      // The whole name, when it says more than the key does; the key alone only if it's several words, or it's their own site.
+      const named = (full !== key && text.includes(full)) || (key.trim() !== "" && text.includes(key) && (distinctive || onTheirSite));
       verdicts.set(raw, named ? { url, verified: true } : null);
     }
   }

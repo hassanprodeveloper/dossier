@@ -27,7 +27,7 @@ describe("the employment type the rules couldn't read", () => {
     const known = (await placeJob(raw("3", { title: "Full-time Designer" }), { now: NOW })).jobId;
     const before = (await prisma().intelJob.findUniqueOrThrow({ where: { id: a } })).contentHash;
     const llm = llmOf([{ id: a, type: "part-time" }, { id: b, type: "unknown" }, { id: "not-a-job", type: "contract" }, { id: known, type: "contract" }]);
-    expect(await classifyUnknownEmployment([a, b, known], { llm })).toBe(1);
+    expect(await classifyUnknownEmployment({ llm })).toBe(1);
     expect((llm as { run: ReturnType<typeof vi.fn> }).run).toHaveBeenCalledOnce();
     expect((await prisma().intelJob.findUniqueOrThrow({ where: { id: a } })).employmentType).toBe("part-time");
     expect((await prisma().intelJobPosting.findFirstOrThrow({ where: { jobId: a } })).employmentType).toBe("part-time");
@@ -38,9 +38,9 @@ describe("the employment type the rules couldn't read", () => {
   });
 
   it("asks no one when nothing is unknown", async () => {
-    const id = (await placeJob(raw("1", { title: "Part-time Designer" }), { now: NOW })).jobId;
+    await placeJob(raw("1", { title: "Part-time Designer" }), { now: NOW });
     const llm = llmOf([]);
-    expect(await classifyUnknownEmployment([id], { llm })).toBe(0);
+    expect(await classifyUnknownEmployment({ llm })).toBe(0);
     expect((llm as { run: ReturnType<typeof vi.fn> }).run).not.toHaveBeenCalled();
   });
 });

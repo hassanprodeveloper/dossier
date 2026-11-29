@@ -27,6 +27,9 @@ describe("searching the pool", () => {
     expect(await names("DESIGNER")).toEqual(["Senior Designer"]);
     expect(await names("cafe")).toEqual(["Senior Designer"]);
     expect(await names("globex")).toEqual(["Accountant"]);
+    // A company by its full legal name, as it's written on a posting.
+    expect(await names("Globex Inc")).toEqual(["Accountant"]);
+    expect(await names("Café Ltd")).toEqual(["Senior Designer"]);
     expect(await names("")).toHaveLength(2);
     expect(await names("nothing like it")).toEqual([]);
   });

@@ -16,13 +16,13 @@ const EMPLOYMENT_BATCH = 25;
 
 /**
  * The fallback for a job whose posting doesn't say its employment type in
- * words the rules know: one call asks the model about up to 25 of the new
- * ones, from their titles and the start of their texts. Only a clear answer
+ * words the rules know: one call asks the model about up to 25 of the newest
+ * ones in the pool, from their titles and the start of their texts. Only a clear answer
  * is kept; "unknown" stays unknown. Gives how many were settled.
  */
-export async function classifyUnknownEmployment(jobIds: readonly string[], { llm }: { llm: TaskLlm }): Promise<number> {
-  if (jobIds.length === 0) return 0;
-  const jobs = await prisma.intelJob.findMany({ where: { id: { in: [...jobIds] }, status: "open", employmentType: "unknown" }, take: EMPLOYMENT_BATCH });
+export async function classifyUnknownEmployment({ llm }: { llm: TaskLlm }): Promise<number> {
+  // The newest open jobs of the whole pool whose type is still unknown, so what a run didn't reach, or was there before, gets its turn.
+  const jobs = await prisma.intelJob.findMany({ where: { status: "open", employmentType: "unknown" }, orderBy: { firstSeenAt: "desc" }, take: EMPLOYMENT_BATCH });
   if (jobs.length === 0) return 0;
   const answer = await llm.run({
     system: "You read job postings and say whether each is full-time, part-time, a contract (including freelance and temporary), or an internship. If a posting doesn't make it clear, answer unknown: never guess. Answer with JSON.",

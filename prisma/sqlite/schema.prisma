@@ -1554,6 +1554,10 @@ model IntelMatch {
   scoredAt    DateTime  @default(now())
   /// When it passed the threshold and was listed.
   listedAt    DateTime?
+  /// Scoring it failed this many times in a row, the last time at `failedAt`, on the text with this hash: it waits longer after each.
+  failures    Int       @default(0)
+  failedAt    DateTime?
+  failedHash  String    @default("")
 
   @@unique([jobId, profileId])
   @@index([profileId, score])

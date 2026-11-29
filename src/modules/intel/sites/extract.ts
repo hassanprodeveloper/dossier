@@ -141,29 +141,48 @@ export function jobsFromList(html: string, base: string, recipe: Pick<SiteRecipe
 }
 
 /**
- * A link pattern as a matcher: literal text, with `*` standing for anything
- * but a slash. Built by escaping everything else, so it can only ever be a
- * short chain of literals and bounded gaps, whoever wrote the pattern.
+ * Whether `text` contains the pattern's literals in order, each gap between
+ * them (`*`) holding no slash. Matched by scanning, never by a regular
+ * expression, so no pattern, whoever wrote it, can make it slow: at most
+ * three wildcards, and about n² steps for n characters in the worst case.
  */
-export function wildcardMatcher(pattern: string): RegExp | null {
-  if (pattern.length > 200 || (pattern.match(/\*/g) ?? []).length > 3) return null;
-  const source = pattern
+export function matchesLinkPattern(pattern: string, address: string): boolean {
+  if (pattern.length > 200 || (pattern.match(/\*/g) ?? []).length > 3) return false;
+  const literals = pattern
+    .toLowerCase()
     .split("*")
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"))
-    .join("[^/]{0,200}");
-  return new RegExp(source, "i");
+    .filter((literal) => literal !== "");
+  if (literals.length === 0) return true;
+  const text = address.toLowerCase().slice(0, 2000);
+  for (let start = text.indexOf(literals[0]!); start !== -1; start = text.indexOf(literals[0]!, start + 1)) {
+    let position = start + literals[0]!.length;
+    let matched = true;
+    for (const literal of literals.slice(1)) {
+      const found = text.indexOf(literal, position);
+      // No later start can do better than the first place the literal is missing.
+      if (found === -1) return false;
+      const slash = text.indexOf("/", position);
+      if (slash !== -1 && found > slash) {
+        matched = false;
+        break;
+      }
+      position = found + literal.length;
+    }
+    if (matched) return true;
+  }
+  return false;
 }
 
 /** The links of a page that a recipe's pattern says are job pages, in page order, without repeats. */
 export function jobLinks(html: string, base: string, pattern: string): string[] {
-  const matcher = pattern ? wildcardMatcher(pattern) : null;
-  if (pattern && !matcher) return [];
+  // A pattern with more wildcards than allowed matches nothing.
+  if (pattern && (pattern.match(/\*/g) ?? []).length > 3) return [];
   const links: string[] = [];
   for (const anchor of parse(html).querySelectorAll("a[href]")) {
     const link = idFromLink(absolute(anchor.getAttribute("href"), base));
     // Only addresses of the site itself; a pattern keeps the job pages among them.
     if (!link || new URL(link).host !== new URL(base).host) continue;
-    if (matcher && !matcher.test(link.slice(0, 2000))) continue;
+    if (pattern && !matchesLinkPattern(pattern, link)) continue;
     if (!links.includes(link)) links.push(link);
     if (links.length >= MAX_JOBS_PER_PAGE) break;
   }

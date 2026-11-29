@@ -25,17 +25,27 @@ describe("checking a company's sources", () => {
   it("verifies a page that names the company; drops one that doesn't, one that fails to load and a non-address; flags only one Dossier chose not to open", async () => {
     const fetcher: Fetcher = async (url) => {
       if (url.includes("down.example")) return { ok: false, error: "The page answered with an error (404)." };
-      if (url.includes("blocked.example")) return { ok: false, error: "robots.txt asks Dossier not to read this page.", refused: true };
+      if (url.includes("blocked.example")) return { ok: false, error: "blocked.example doesn't allow its pages to be read automatically.", refused: true };
+      if (url.includes("invented-company.example")) return { ok: false, error: "robots.txt asks Dossier not to read this page, or couldn't be read." };
       return { ok: true, page: { url, html: null, text: url.includes("acme") ? "Welcome to Acme Corp" : "A page about something else" } };
     };
-    const verdicts = await verifyUrls([ACME, "https://other.example/x", "https://down.example/y", "https://blocked.example/z", "ftp://acme.example", "nonsense"], "Acme Corp", fetcher);
+    const verdicts = await verifyUrls([ACME, "https://other.example/x", "https://down.example/y", "https://blocked.example/z", "https://invented-company.example/about", "ftp://acme.example", "nonsense"], "Acme Corp", fetcher);
     expect(verdicts.get(ACME)).toEqual({ url: ACME, verified: true });
     expect(verdicts.get("https://other.example/x")).toBeNull();
     // A 404 is what an invented link looks like.
     expect(verdicts.get("https://down.example/y")).toBeNull();
     expect(verdicts.get("https://blocked.example/z")).toEqual({ url: "https://blocked.example/z", verified: false });
+    // A domain that doesn't exist looks like a robots.txt that can't be read: no source, not "not checked".
+    expect(verdicts.get("https://invented-company.example/about")).toBeNull();
     expect(verdicts.get("ftp://acme.example")).toBeNull();
     expect(verdicts.get("nonsense")).toBeNull();
+  });
+
+  it("doesn't let a one-word name with no legal form match any page that has the word", async () => {
+    const verdicts = await verifyUrls(["https://news.example/a", "https://global.example/b"], "Global", async (url) => ({ ok: true, page: { url, html: null, text: "A global market report." } }));
+    expect(verdicts.get("https://news.example/a")).toBeNull();
+    // On the company's own site the word is enough.
+    expect(verdicts.get("https://global.example/b")).toEqual({ url: "https://global.example/b", verified: true });
   });
 
   it("needs the company's whole name on the page, not one word of it", async () => {

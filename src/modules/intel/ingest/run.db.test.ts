@@ -16,24 +16,14 @@ vi.mock("@/lib/job-search/config", async (original) => ({
   ...(await original<typeof import("@/lib/job-search/config")>()),
   loadJobSearchConfig: async () => ({ portals: [{ id: "JSEARCH", on: true }, { id: "FREEHIRE", on: true }] }),
 }));
-vi.mock("@/lib/posting-searches", async () => {
-  const { keepFound } = await import("@/lib/library");
-  return {
-    runPortals: async (searchId: string, which: string[]) => {
-      const rows = [];
-      for (const id of which) {
-        const answer = portals.answers[id] ?? [];
-        if (answer === "fail") rows.push({ id, status: "failed", found: 0, next: null, message: "It didn't answer.", problem: "unavailable" });
-        else {
-          await keepFound(searchId, id, answer);
-          rows.push({ id, status: "done", found: answer.length, next: null, message: null });
-        }
-      }
-      await db.client!.postingSearch.update({ where: { id: searchId }, data: { portals: rows } });
-      return 0;
-    },
-  };
-});
+vi.mock("@/lib/job-search/find", () => ({
+  // The portals answer from `portals.answers`; the module only reads, so nothing of Dossier's library is touched.
+  askSource: async (_query: unknown, { source }: { source: string }) => {
+    const answer = portals.answers[source] ?? [];
+    return answer === "fail" ? { ok: false, problem: "unavailable", message: "It didn't answer." } : { ok: true, source, postings: answer, next: null };
+  },
+  fullText: async () => null,
+}));
 
 const { ingest, createRun, pruneOld, pruneOrphans } = await import("./run");
 const { intelConfigSchema } = await import("../config");
@@ -76,6 +66,14 @@ describe("a fetch", () => {
     expect(sources.map((s) => [s.source, s.status, s.fetched])).toEqual([["FREEHIRE", "done", 1], ["JSEARCH", "done", 2]]);
     expect(sources.reduce((sum, s) => sum + s.created, 0)).toBe(2);
     expect(sources.reduce((sum, s) => sum + s.duplicate, 0)).toBe(1);
+  });
+
+  it("writes nothing in Dossier's library or searches", async () => {
+    portals.answers = { JSEARCH: [posting("JSEARCH", "1")], FREEHIRE: [] };
+    await ingest(await createRun("manual", NOW), { config: config(), now: NOW });
+    expect(await prisma().posting.count()).toBe(0);
+    expect(await prisma().postingSearch.count()).toBe(0);
+    expect(await prisma().postingFind.count()).toBe(0);
   });
 
   it("is idempotent: the same fetch again creates nothing and updates nothing", async () => {
@@ -145,21 +143,16 @@ describe("rows of a deleted profile", () => {
 });
 
 describe("old logs", () => {
-  it("go after their time: runs and calls after 90 days, the module's own searches after 30, Dossier's others never", async () => {
+  it("go after their time: runs and calls after 90 days", async () => {
     const day = 86_400_000;
     const old = new Date(NOW.getTime() - 100 * day);
     const oldRun = await prisma().intelRun.create({ data: { trigger: "manual", timings: {}, startedAt: old } });
     await prisma().intelRunSource.create({ data: { runId: oldRun.id, source: "JSEARCH", label: "JSearch", status: "done" } });
     await prisma().intelRun.create({ data: { trigger: "manual", timings: {}, startedAt: new Date(NOW.getTime() - 10 * day) } });
     await prisma().intelLlmCall.create({ data: { task: "smoke-test", backend: "dossier", durationMs: 1, ok: true, createdAt: old } });
-    const search = (name: string | null, createdAt: Date) => prisma().postingSearch.create({ data: { query: {}, portals: [], agentSearchName: name, createdAt } });
-    await search("Job intelligence", new Date(NOW.getTime() - 40 * day));
-    await search("Job intelligence", new Date(NOW.getTime() - 5 * day));
-    await search(null, new Date(NOW.getTime() - 400 * day));
-    expect(await pruneOld(NOW)).toBe(3);
+    expect(await pruneOld(NOW)).toBe(2);
     expect(await prisma().intelRun.count()).toBe(1);
     expect(await prisma().intelRunSource.count()).toBe(0);
     expect(await prisma().intelLlmCall.count()).toBe(0);
-    expect(await prisma().postingSearch.count()).toBe(2);
   });
 });

@@ -10,6 +10,7 @@ import { loadIntelConfig, saveIntelConfig } from "@/modules/intel/settings";
 import { startRun } from "@/modules/intel/start";
 import { learnSiteJob, siteJobKey } from "@/modules/intel/jobs";
 import { addSite } from "@/modules/intel/sites/store";
+import { isJobSource } from "@/lib/job-search/search";
 import { startJob } from "@/lib/jobs/runner";
 import { prisma } from "@/lib/prisma";
 
@@ -84,11 +85,25 @@ export const removeSite = action(z.object({ siteId: z.string().min(1) }), async 
 
 /** Saves a matched job in Positions, through Dossier's own save: it appears there, saved, as if found and saved by hand. */
 export const saveToPositions = action(z.object({ jobId: z.string().min(1) }), async ({ jobId }, { toast }) => {
-  const listing = await prisma.intelJobPosting.findFirst({ where: { jobId, postingId: { not: null } }, orderBy: { firstSeenAt: "asc" } });
-  const posting = listing?.postingId ? await prisma.posting.findUnique({ where: { id: listing.postingId } }) : null;
-  if (!posting) throw new ActionError("This job didn't come from a job portal, so it can't be saved in Positions. Open its posting from the job page.");
-  const { savePosting, foundFromPosting } = await import("@/lib/postings");
-  await savePosting(foundFromPosting(posting));
+  const listings = await prisma.intelJobPosting.findMany({ where: { jobId }, orderBy: { firstSeenAt: "asc" } });
+  const listing = listings.find((entry) => isJobSource(entry.source));
+  if (!listing) throw new ActionError("This job didn't come from a job portal, so it can't be saved in Positions. Open its posting from the job page.");
+  // Saved as a portal's own posting; its text is marked unfinished, so Dossier gets the whole of it when it's needed.
+  const { savePosting } = await import("@/lib/postings");
+  await savePosting({
+    source: listing.source,
+    externalId: listing.externalId,
+    title: listing.title,
+    company: listing.company,
+    place: listing.place,
+    remote: listing.remote,
+    salary: listing.salary,
+    postedAt: listing.postedAt?.toISOString() ?? null,
+    url: listing.url,
+    via: listing.via,
+    description: listing.description,
+    complete: false,
+  });
   toast("Saved in Positions.");
   return null;
 });

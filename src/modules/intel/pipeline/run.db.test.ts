@@ -14,18 +14,13 @@ vi.mock("@/lib/job-search/config", async (original) => ({
   ...(await original<typeof import("@/lib/job-search/config")>()),
   loadJobSearchConfig: async () => ({ portals: [{ id: "JSEARCH", on: true }] }),
 }));
-vi.mock("@/lib/posting-searches", async () => {
-  const { keepFound } = await import("@/lib/library");
-  return {
-    runPortals: async (searchId: string, which: string[]) => {
-      for (const id of which) await keepFound(searchId, id, portals.found);
-      await db.client!.postingSearch.update({ where: { id: searchId }, data: { portals: which.map((id) => ({ id, status: "done", found: portals.found.length, next: null, message: null })) } });
-      return 0;
-    },
-  };
-});
+vi.mock("@/lib/job-search/find", () => ({
+  askSource: async (_query: unknown, { source }: { source: string }) => ({ ok: true, source, postings: portals.found, next: null }),
+  fullText: async () => null,
+}));
 const scoring = vi.hoisted(() => ({ score: vi.fn() }));
-vi.mock("@/lib/scoring", () => ({ loadPostingScorer: async () => scoring.score, loadScoringProfile: async () => ({ data: {}, levels: {}, workplace: {} }) }));
+// What scoring reads of the profile includes its skills, so a change to them changes it.
+vi.mock("@/lib/scoring", () => ({ loadPostingScorer: async () => scoring.score, loadScoringProfile: async () => ({ data: { skills: (await db.client!.skill.findMany()).map((skill) => skill.name) }, levels: {}, workplace: {} }) }));
 
 const { executePipeline, runNow } = await import("./run");
 const { on, clearHandlers } = await import("./events");
@@ -155,5 +150,20 @@ describe("a whole run", () => {
     const failing = await prisma().intelRun.create({ data: { trigger: "manual", timings: {} } });
     await expect(executePipeline(failing.id, { signal: controller.signal })).rejects.toBeTruthy();
     expect((await prisma().intelRun.findUniqueOrThrow({ where: { id: failing.id } })).status).toBe("cancelled");
+  });
+
+  it("looks for companies to research only among the active profile's matches", async () => {
+    portals.found = [posting("1")];
+    scoring.score.mockResolvedValue(fit(88));
+    await prisma().profile.create({ data: { id: "second", name: "Second", levelFrom: "mid", levelTo: "senior" } });
+    // A job the filters keep out for the active profile (on-site in Karachi), which the other profile has a listed match for.
+    const { placeJob } = await import("../pool/group");
+    const other = (await placeJob({ source: "JSEARCH", externalId: "other", url: "https://e.example/other", via: "x", title: "Accountant", company: "Globex", place: "Karachi", remote: false, salary: "", postedAt: null, description: text }, { now: new Date() })).jobId;
+    await prisma().intelMatch.create({ data: { jobId: other, profileId: "second", score: 90, matched: [], gaps: [], scoredHash: "x", listedAt: new Date() } });
+    const due: string[][] = [];
+    on("companies.due", (event) => void due.push(event.jobIds));
+    await runNow("manual");
+    expect(due.flat()).not.toContain(other);
+    expect(due.flat()).toHaveLength(1);
   });
 });

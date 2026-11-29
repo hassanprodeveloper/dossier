@@ -11,6 +11,7 @@ import type { Prisma } from "@/generated/prisma/client";
 
 import type { IntelConfig } from "../config";
 import { LlmError } from "../llm";
+import { inBackoff } from "./backoff";
 import { passesFilters } from "./filters";
 
 export type Gap = { name: string; severity: "must" | "nice" };
@@ -42,6 +43,8 @@ export type MatchSummary = {
   /** Jobs whose match is new or changed (what the stages after this one react to). */
   changed: string[];
   scored: number;
+  /** Scoring attempts that failed; they count against the run's allowance like the ones that worked. */
+  failed: number;
   filtered: number;
   unchanged: number;
   listed: number;
@@ -61,7 +64,7 @@ export async function matchJobs(
   { config, signal, scorer, now = new Date() }: { config: IntelConfig; signal?: AbortSignal; scorer?: PostingScorer; now?: Date },
 ): Promise<MatchSummary> {
   const profileId = await profileIdOr(config.profileId);
-  const summary: MatchSummary = { profileId, changed: [], scored: 0, filtered: 0, unchanged: 0, listed: 0, problem: null };
+  const summary: MatchSummary = { profileId, changed: [], scored: 0, failed: 0, filtered: 0, unchanged: 0, listed: 0, problem: null };
   if (jobIds.length === 0) return summary;
   const problem = await levelsProblem(profileId);
   if (problem) return { ...summary, problem: `${problem.message} Choose them in Profile → Jobs it's for.` };
@@ -69,6 +72,8 @@ export async function matchJobs(
   const jobs = await prisma.intelJob.findMany({ where: { id: { in: [...jobIds] }, status: "open" }, include: { matches: { where: { profileId } }, postings: { select: { salary: true } } } });
   let score: PostingScorer | null = scorer ?? null;
   let profile: Awaited<ReturnType<typeof loadScoringProfile>> | null = null;
+  // A scoring model that fails three times running is down: asking the rest of the backlog would only wait out each timeout.
+  let failedInARow = 0;
 
   for (const job of jobs) {
     signal?.throwIfAborted();
@@ -81,13 +86,16 @@ export async function matchJobs(
       if (listed) summary.listed++;
       continue;
     }
+    // A job that keeps failing to score is left alone, longer each time, until its text changes.
+    if (inBackoff(before, job.contentHash, now)) continue;
     const filter = passesFilters(job, config.filters);
     let data: Omit<Prisma.IntelMatchUncheckedCreateInput, "jobId" | "profileId" | "id">;
     if (!filter.ok) {
       data = { score: 0, filteredOut: filter.reason, matched: [], gaps: [], breakdown: undefined, scoredWith: "", scoredHash: job.contentHash, scoredAt: now, listedAt: null };
       summary.filtered++;
     } else {
-      if (summary.scored >= config.limits.maxScoresPerRun) break;
+      // Attempts count against the allowance, the ones that failed too: a model that errors on every job must not be asked for all of them.
+      if (summary.scored + summary.failed >= config.limits.maxScoresPerRun) break;
       try {
         score ??= await loadPostingScorer();
         profile ??= await loadScoringProfile(profileId);
@@ -106,6 +114,7 @@ export async function matchJobs(
           listedAt: listed ? (before?.listedAt ?? now) : null,
         };
         summary.scored++;
+        failedInARow = 0;
         if (listed) summary.listed++;
       } catch (error) {
         if (signal?.aborted) throw error;
@@ -113,15 +122,33 @@ export async function matchJobs(
         if (error instanceof AiError && error.kind === "config") return { ...summary, problem: error.message };
         if (error instanceof LlmError && error.kind === "budget") break;
         logServerError("intel match", error);
+        summary.failed++;
+        failedInARow++;
+        await recordFailure(job.id, profileId, job.contentHash, before, now);
+        if (failedInARow >= 3) return { ...summary, problem: "Scoring failed three times in a row, so the rest wait for the next run." };
         continue;
       }
     }
     await prisma.intelMatch.upsert({
       where: { jobId_profileId: { jobId: job.id, profileId } },
       create: { jobId: job.id, profileId, ...data },
-      update: data,
+      update: { ...data, failures: 0, failedAt: null, failedHash: "" },
     });
     summary.changed.push(job.id);
   }
   return summary;
+}
+
+/**
+ * Remembers that scoring a job failed, keeping whatever score it had (its old
+ * listing stands until it can be scored again), so the next run waits before
+ * trying it on the same text.
+ */
+async function recordFailure(jobId: string, profileId: string, hash: string, before: { failures: number } | undefined, now: Date): Promise<void> {
+  const failures = (before?.failures ?? 0) + 1;
+  await prisma.intelMatch.upsert({
+    where: { jobId_profileId: { jobId, profileId } },
+    create: { jobId, profileId, score: 0, matched: [], gaps: [], scoredHash: "", failures, failedAt: now, failedHash: hash },
+    update: { failures, failedAt: now, failedHash: hash },
+  });
 }
