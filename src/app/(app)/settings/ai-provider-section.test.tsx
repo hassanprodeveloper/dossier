@@ -37,12 +37,14 @@ describe("AiProviderSection", () => {
       "OpenAI-compatible",
       "Anthropic",
       "Mistral",
+      "Claude Code CLI",
     ]);
     expect(screen.getByRole("radio", { name: "Local model" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Local model" })).toHaveAccessibleDescription(/^On your hardware\. Runs on your own hardware/);
     expect(screen.getByRole("radio", { name: "OpenAI-compatible" })).toHaveAccessibleDescription(/^Hosted or yours, by its address\./);
     expect(screen.getByRole("radio", { name: "Anthropic" })).toHaveAccessibleDescription(/^Hosted\./);
     expect(screen.getByRole("radio", { name: "Mistral" })).toHaveAccessibleDescription(/^Hosted, in the EU\./);
+    expect(screen.getByRole("radio", { name: "Claude Code CLI" })).toHaveAccessibleDescription(/^Hosted, through your Claude account\./);
     expect(screen.getByLabelText("Server address")).toHaveValue("http://ollama:11434");
     expect(await screen.findByRole("option", { name: "llama3.1:8b" })).toBeInTheDocument();
     expect(screen.getByLabelText("Model")).toHaveValue("qwen2.5:3b");
@@ -72,6 +74,21 @@ describe("AiProviderSection", () => {
     await waitFor(() =>
       expect(saveAiProvider).toHaveBeenCalledWith({ provider: "MISTRAL", baseUrl: "https://api.mistral.ai/v1", model: "mistral-small-2603" }),
     );
+  });
+
+  it("fills in the Claude Code CLI's command and model, with no key and no address check", async () => {
+    const user = userEvent.setup();
+    render(<AiProviderSection initial={local} />);
+    await user.click(screen.getByRole("radio", { name: "Claude Code CLI" }));
+    expect(screen.getByLabelText("Command")).toHaveValue("claude");
+    expect(screen.queryByLabelText("Server address")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("API key", { selector: "input" })).not.toBeInTheDocument();
+    expect(screen.getByText("Not needed: the CLI uses your Claude account")).toBeInTheDocument();
+    await waitFor(() => expect(saveAiProvider).toHaveBeenCalledWith({ provider: "CLAUDE_CLI", baseUrl: "claude", model: "sonnet" }));
+    await user.clear(screen.getByLabelText("Command"));
+    await user.type(screen.getByLabelText("Command"), "/opt/bin/claude");
+    await user.tab();
+    expect(screen.queryByText("Start the address with http:// or https://.")).not.toBeInTheDocument();
   });
 
   it("fills in LM Studio on the Docker host, with an optional token (#210)", async () => {

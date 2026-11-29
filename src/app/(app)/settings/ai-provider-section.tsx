@@ -39,6 +39,7 @@ const WHERE_WORDS = { computer: "On your hardware", network: "On your hardware",
 
 function whereLine(provider: AiProvider, baseUrl: string, chosen: boolean): string {
   if (provider === "MISTRAL") return "Hosted, in the EU";
+  if (provider === "CLAUDE_CLI") return "Hosted, through your Claude account";
   // An OpenAI-compatible server is either, by its address; until it's chosen, it could be.
   if (provider === "OPENAI" && !chosen) return "Hosted or yours, by its address";
   return WHERE_WORDS[whereItRuns(provider, baseUrl)];
@@ -217,7 +218,7 @@ export function AiProviderSection({ initial }: { initial: AiSettingsView }) {
       <Card className="grid grid-cols-1 gap-x-[18px] gap-y-5 sm:grid-cols-2">
         <Input
           className="sm:col-span-2"
-          label="Server address"
+          label={option.addressIsCommand ? "Command" : "Server address"}
           inputClassName="font-mono text-[13.5px]"
           value={baseUrl}
           placeholder={option.urlPlaceholder}
@@ -232,7 +233,7 @@ export function AiProviderSection({ initial }: { initial: AiSettingsView }) {
             flush();
           }}
           hint={
-            urlLeft && baseUrl.trim() && !looksLikeUrl(baseUrl)
+            urlLeft && baseUrl.trim() && !option.addressIsCommand && !looksLikeUrl(baseUrl)
               ? "Start the address with http:// or https://."
               : option.urlHint
           }
@@ -349,7 +350,7 @@ export function AiProviderSection({ initial }: { initial: AiSettingsView }) {
         ) : (
           <div className="flex flex-col gap-[7px]">
             <span className="text-label text-muted">API key</span>
-            <p className="py-[11px] text-sm text-muted">Not needed for a local model</p>
+            <p className="py-[11px] text-sm text-muted">{option.addressIsCommand ? "Not needed: the CLI uses your Claude account" : "Not needed for a local model"}</p>
           </div>
         )}
 
