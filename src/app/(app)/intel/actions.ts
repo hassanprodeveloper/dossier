@@ -7,6 +7,7 @@ import { action, ActionError } from "@/lib/action";
 import { backendSchema, intelConfigSchema } from "@/modules/intel/config";
 import { llmFor, LlmError } from "@/modules/intel/llm";
 import { loadIntelConfig, saveIntelConfig } from "@/modules/intel/settings";
+import { startRun } from "@/modules/intel/start";
 
 /** Saves the module's settings. */
 export const saveSettings = action(intelConfigSchema, async (config, { toast }) => {
@@ -35,4 +36,12 @@ export const testBackend = action(z.object({ backend: backendSchema }), async ({
     if (error instanceof LlmError) throw new ActionError(error.message);
     throw error;
   }
+});
+
+/** "Fetch now": starts a run by hand and gives the job to follow; a run already under way is followed instead. */
+export const fetchNow = action(z.object({}), async () => {
+  const started = await startRun("manual");
+  if (!started) throw new ActionError("Job intelligence is switched off.");
+  revalidatePath("/intel/runs");
+  return started;
 });
