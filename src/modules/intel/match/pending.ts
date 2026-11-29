@@ -10,6 +10,15 @@ import type { IntelConfig } from "../config";
 import { inBackoff } from "./backoff";
 import { passesFilters } from "./filters";
 
+/** JSON with keys in order and without the profile's photo, so a re-ordered read or a new picture isn't an edit of the profile. */
+function stable(value: unknown): string {
+  return JSON.stringify(value, (key, entry: unknown) => {
+    if (key === "photo") return undefined;
+    if (entry && typeof entry === "object" && !Array.isArray(entry)) return Object.fromEntries(Object.entries(entry).toSorted(([a], [b]) => a.localeCompare(b)));
+    return entry;
+  });
+}
+
 /** A short hash of everything scoring reads about the profile (its sections, levels and workplace), so an edit to any of it makes the old scores stale. */
 async function profileFingerprint(profileId: string): Promise<string> {
   let reading: unknown;
@@ -19,7 +28,7 @@ async function profileFingerprint(profileId: string): Promise<string> {
     // Levels not chosen yet: nothing can be scored, and the fingerprint says so.
     reading = "unscorable";
   }
-  return createHash("sha256").update(JSON.stringify(reading)).digest("hex").slice(0, 24);
+  return createHash("sha256").update(stable(reading)).digest("hex").slice(0, 24);
 }
 
 /**

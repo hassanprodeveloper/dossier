@@ -8,9 +8,10 @@ vi.mock("@/lib/prisma", async () => {
   db.client = createTestClient();
   return { prisma: db.client };
 });
-// What scoring reads of a profile includes its skills.
+// What scoring reads of a profile includes its skills, and a photo.
+const reading = vi.hoisted(() => ({ photo: "a.png" }));
 vi.mock("@/lib/scoring", () => ({
-  loadScoringProfile: async (profileId: string) => ({ data: { skills: (await db.client!.skill.findMany({ where: { profileId } })).map((skill) => skill.name) }, levels: {}, workplace: {} }),
+  loadScoringProfile: async (profileId: string) => ({ data: { skills: (await db.client!.skill.findMany({ where: { profileId } })).map((skill) => skill.name), photo: reading.photo }, levels: {}, workplace: {} }),
 }));
 
 const { pendingMatchIds } = await import("./pending");
@@ -55,6 +56,13 @@ describe("what needs matching", () => {
     await prisma().skill.create({ data: { profileId: TEST_PROFILE_ID, name: "Rust" } });
     expect(await pendingMatchIds(config(), NOW)).toHaveLength(1);
     expect((await prisma().intelMatch.findFirstOrThrow()).listedAt).not.toBeNull();
+  });
+
+  it("doesn't take a new photo for an edit of the profile", async () => {
+    await scoredJob(TEST_PROFILE_ID);
+    expect(await pendingMatchIds(config(), NOW)).toEqual([]);
+    reading.photo = "b.png";
+    expect(await pendingMatchIds(config(), NOW)).toEqual([]);
   });
 
   it("lets a job that keeps failing rest instead of coming back every run", async () => {

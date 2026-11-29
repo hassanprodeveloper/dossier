@@ -33,4 +33,12 @@ describe("searching the pool", () => {
     expect(await names("")).toHaveLength(2);
     expect(await names("nothing like it")).toEqual([]);
   });
+
+  it("shows a job that only ever failed to score as not scored, not as 0", async () => {
+    const { jobId } = await placeJob(raw("1", "Designer", "Acme"), { now: NOW });
+    await prisma().intelMatch.create({ data: { jobId, profileId: "first", score: 0, matched: [], gaps: [], scoredHash: "", failures: 2, failedAt: NOW, failedHash: "x" } });
+    expect((await listJobs({ status: "open", q: "", page: 1 })).jobs[0]!.score).toBeNull();
+    await prisma().intelMatch.update({ where: { jobId_profileId: { jobId, profileId: "first" } }, data: { score: 82, scoredHash: "y", failures: 0 } });
+    expect((await listJobs({ status: "open", q: "", page: 1 })).jobs[0]!.score).toBe(82);
+  });
 });

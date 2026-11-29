@@ -11,7 +11,7 @@ vi.mock("@/lib/prisma", async () => {
 });
 
 // Two portals are on in Settings → Job search; what each answers is set per test.
-const portals = vi.hoisted(() => ({ answers: {} as Record<string, FoundPosting[] | "fail"> }));
+const portals = vi.hoisted(() => ({ answers: {} as Record<string, FoundPosting[] | "fail">, full: false }));
 vi.mock("@/lib/job-search/config", async (original) => ({
   ...(await original<typeof import("@/lib/job-search/config")>()),
   loadJobSearchConfig: async () => ({ portals: [{ id: "JSEARCH", on: true }, { id: "FREEHIRE", on: true }] }),
@@ -22,7 +22,7 @@ vi.mock("@/lib/job-search/find", () => ({
     const answer = portals.answers[source] ?? [];
     return answer === "fail" ? { ok: false, problem: "unavailable", message: "It didn't answer." } : { ok: true, source, postings: answer, next: null };
   },
-  fullText: async () => null,
+  fullText: async (posting: { description: string }) => (portals.full ? `${posting.description} The whole text.` : null),
 }));
 
 const { ingest, createRun, pruneOld, pruneOrphans } = await import("./run");
@@ -51,6 +51,7 @@ const NOW = new Date("2026-12-01T09:00:00Z");
 beforeEach(async () => {
   await resetDatabase(prisma());
   portals.answers = {};
+  portals.full = false;
 });
 afterAll(() => prisma().$disconnect());
 
@@ -74,6 +75,16 @@ describe("a fetch", () => {
     expect(await prisma().posting.count()).toBe(0);
     expect(await prisma().postingSearch.count()).toBe(0);
     expect(await prisma().postingFind.count()).toBe(0);
+  });
+
+  it("counts a whole-text fetch as a request to the portal, and stops asking when its limit is used up", async () => {
+    portals.full = true;
+    portals.answers = { JSEARCH: [{ ...posting("JSEARCH", "1"), complete: false, description: "snippet" }, { ...posting("JSEARCH", "2", { title: "Illustrator" }), complete: false, description: "other snippet" }], FREEHIRE: [] };
+    await ingest(await createRun("manual", NOW), { config: config({ limits: { sourceRequestsPerDay: 2 } }), now: NOW });
+    // One for the search, one for the first whole text; the limit of two is then used up.
+    expect(await prisma().intelSourceBudget.count({ where: { source: "JSEARCH" } })).toBe(2);
+    const texts = (await prisma().intelJobPosting.findMany({ select: { description: true } })).map((entry) => entry.description).toSorted();
+    expect(texts).toEqual(["other snippet", "snippet The whole text."]);
   });
 
   it("is idempotent: the same fetch again creates nothing and updates nothing", async () => {

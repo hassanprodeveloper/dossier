@@ -85,6 +85,9 @@ export const removeSite = action(z.object({ siteId: z.string().min(1) }), async 
 
 /** Saves a matched job in Positions, through Dossier's own save: it appears there, saved, as if found and saved by hand. */
 export const saveToPositions = action(z.object({ jobId: z.string().min(1) }), async ({ jobId }, { toast }) => {
+  // Portals the user added are only known once they're loaded, which a restart undoes.
+  const { loadInstalledPortals } = await import("@/lib/portals/installed");
+  await loadInstalledPortals();
   const listings = await prisma.intelJobPosting.findMany({ where: { jobId }, orderBy: { firstSeenAt: "asc" } });
   const listing = listings.find((entry) => isJobSource(entry.source));
   if (!listing) throw new ActionError("This job didn't come from a job portal, so it can't be saved in Positions. Open its posting from the job page.");

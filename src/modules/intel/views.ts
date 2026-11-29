@@ -62,7 +62,7 @@ export async function listJobs({ status, q, page }: JobFilter) {
     ...(wantTitle ? { OR: [{ titleKey: { contains: wantTitle } }, { companyKey: { contains: wantCompany || wantTitle } }] } : {}),
   };
   const [rows, total] = await Promise.all([
-    prisma.intelJob.findMany({ where, orderBy: { lastSeenAt: "desc" }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: { postings: { select: { source: true, via: true } }, matches: { select: { score: true } } } }),
+    prisma.intelJob.findMany({ where, orderBy: { lastSeenAt: "desc" }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: { postings: { select: { source: true, via: true } }, matches: { select: { score: true, failures: true, scoredHash: true } } } }),
     prisma.intelJob.count({ where }),
   ]);
   return {
@@ -78,7 +78,11 @@ export async function listJobs({ status, q, page }: JobFilter) {
       status: job.status,
       lastSeenAt: job.lastSeenAt,
       sources: [...new Set(job.postings.map((posting) => posting.via || posting.source))],
-      score: job.matches.length ? Math.max(...job.matches.map((match) => match.score)) : null,
+      // A match that only ever failed to score (no hash, failures) isn't a score of 0.
+      score: (() => {
+        const scored = job.matches.filter((match) => !(match.failures > 0 && match.scoredHash === ""));
+        return scored.length ? Math.max(...scored.map((match) => match.score)) : null;
+      })(),
     })),
   };
 }

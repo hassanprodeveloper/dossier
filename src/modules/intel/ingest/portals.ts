@@ -100,15 +100,21 @@ export async function fetchPortals(config: IntelConfig, { signal, now = new Date
 
   // A posting new to the pool that came as a snippet gets its whole text, within a small allowance.
   const known = found.size
-    ? new Set((await prisma.intelJobPosting.findMany({ where: { source: { in: [...new Set([...found.values()].map((posting) => posting.source))] } }, select: { source: true, externalId: true } })).map((posting) => `${posting.source}\u0000${posting.externalId}`))
+    ? new Set(
+        (await prisma.intelJobPosting.findMany({ where: { externalId: { in: [...found.values()].map((posting) => posting.externalId) } }, select: { source: true, externalId: true } })).map(
+          (posting) => `${posting.source}\u0000${posting.externalId}`,
+        ),
+      )
     : new Set<string>();
   let texts = 0;
   const jobs: RawJob[] = [];
   for (const [key, posting] of found) {
     let description = posting.description;
-    if (!posting.complete && !known.has(key) && texts < FULL_TEXTS_PER_RUN) {
+    // Each is a request to the portal, so it counts, and stops when the portal's limit is used up.
+    if (!posting.complete && !known.has(key) && texts < FULL_TEXTS_PER_RUN && (await mayAsk(posting.source, config.limits.sourceRequestsPerDay, now))) {
       texts++;
       signal?.throwIfAborted();
+      await recordRequest(posting.source, now);
       description = (await fullText(posting).catch(() => null)) ?? description;
     }
     jobs.push(rawOf({ ...posting, description }));
