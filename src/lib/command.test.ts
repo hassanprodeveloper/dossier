@@ -21,6 +21,11 @@ describe("runCommand", () => {
     expect(error).toMatchObject({ kind: "failed", message: "The tool stopped with code 3. last" });
   });
 
+  it("keeps what a failing command printed", async () => {
+    const error = await runCommand(node, ["-e", "console.log('{\"is_error\":true}'); process.exit(1)"], "", { timeoutMs: 10_000 }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "failed", output: '{"is_error":true}\n' });
+  });
+
   it("stops a command that takes too long", async () => {
     const error = await runCommand(node, ["-e", "setTimeout(() => {}, 10_000)"], "", { timeoutMs: 200, label: "tool" }).catch((e: unknown) => e);
     expect(error).toMatchObject({ kind: "timeout", message: "The tool took too long to answer." });

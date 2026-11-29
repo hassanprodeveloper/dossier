@@ -15,6 +15,8 @@ export class CommandError extends Error {
   constructor(
     message: string,
     readonly kind: CommandFailure,
+    /** What the command printed before it failed, for one that reports its errors there. */
+    readonly output = "",
   ) {
     super(message);
   }
@@ -73,7 +75,7 @@ export function runCommand(
     );
     child.on("close", (code) =>
       finish(() =>
-        code === 0 ? resolve(out) : reject(new CommandError(`The ${label} stopped with code ${code}.${err ? ` ${err.trim().split("\n").at(-1)}` : ""}`, "failed")),
+        code === 0 ? resolve(out) : reject(new CommandError(`The ${label} stopped with code ${code}.${err ? ` ${err.trim().split("\n").at(-1)}` : ""}`, "failed", out)),
       ),
     );
     child.stdin.on("error", () => {});
