@@ -73,6 +73,12 @@ export const intelConfigSchema = z.object({
       allowUnknownEmployment: z.boolean().default(true),
     })
     .default({ remote: true, onsitePlaces: ["Lahore"], employmentTypes: ["full-time", "part-time"], allowUnknownEmployment: true }),
+  dedupe: z
+    .object({
+      /** Ask the language model about near-identical postings the rules can't decide. Off by default: a wrong merge hides a job. */
+      llmTiebreak: z.boolean().default(false),
+    })
+    .default({ llmTiebreak: false }),
   backend: z
     .object({
       default: backendSchema.default("dossier"),

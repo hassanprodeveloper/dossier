@@ -1,0 +1,132 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { FoundPosting } from "@/lib/job-search/search";
+import { createTestClient, resetDatabase } from "@/test/db";
+
+const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
+vi.mock("@/lib/prisma", async () => {
+  const { createTestClient } = await import("@/test/db");
+  db.client = createTestClient();
+  return { prisma: db.client };
+});
+
+// Two portals are on in Settings → Job search; what each answers is set per test.
+const portals = vi.hoisted(() => ({ answers: {} as Record<string, FoundPosting[] | "fail"> }));
+vi.mock("@/lib/job-search/config", async (original) => ({
+  ...(await original<typeof import("@/lib/job-search/config")>()),
+  loadJobSearchConfig: async () => ({ portals: [{ id: "JSEARCH", on: true }, { id: "FREEHIRE", on: true }] }),
+}));
+vi.mock("@/lib/posting-searches", async () => {
+  const { keepFound } = await import("@/lib/library");
+  return {
+    runPortals: async (searchId: string, which: string[]) => {
+      const rows = [];
+      for (const id of which) {
+        const answer = portals.answers[id] ?? [];
+        if (answer === "fail") rows.push({ id, status: "failed", found: 0, next: null, message: "It didn't answer.", problem: "unavailable" });
+        else {
+          await keepFound(searchId, id, answer);
+          rows.push({ id, status: "done", found: answer.length, next: null, message: null });
+        }
+      }
+      await db.client!.postingSearch.update({ where: { id: searchId }, data: { portals: rows } });
+      return 0;
+    },
+  };
+});
+
+const { ingest, createRun } = await import("./run");
+const { intelConfigSchema } = await import("../config");
+
+const prisma = () => db.client!;
+const text = (n: number) => Array.from({ length: 60 }, (_, i) => `w${n}x${i}`).join(" ");
+const posting = (source: string, id: string, over: Partial<FoundPosting> = {}): FoundPosting => ({
+  source,
+  externalId: id,
+  title: "Senior Designer",
+  company: "Acme",
+  place: "Lahore",
+  remote: false,
+  salary: "",
+  postedAt: null,
+  url: `https://example.com/${source}/${id}`,
+  via: source,
+  description: text(1),
+  complete: true,
+  ...over,
+});
+const config = (over: object = {}) => intelConfigSchema.parse({ enabled: true, searches: [{ keywords: "designer", country: "pk" }], ...over });
+const NOW = new Date("2026-12-01T09:00:00Z");
+
+beforeEach(async () => {
+  await resetDatabase(prisma());
+  portals.answers = {};
+});
+afterAll(() => prisma().$disconnect());
+
+describe("a fetch", () => {
+  it("puts each listing in the pool once, one job for the same posting on two portals, and logs each source", async () => {
+    portals.answers = { JSEARCH: [posting("JSEARCH", "1"), posting("JSEARCH", "2", { title: "Illustrator" })], FREEHIRE: [posting("FREEHIRE", "9")] };
+    const runId = await createRun("manual", NOW);
+    const result = await ingest(runId, { config: config(), now: NOW });
+    expect(await prisma().intelJob.count()).toBe(2);
+    expect(result.created).toHaveLength(2);
+    expect(await prisma().intelJobPosting.count()).toBe(3);
+    const sources = await prisma().intelRunSource.findMany({ where: { runId }, orderBy: { source: "asc" } });
+    expect(sources.map((s) => [s.source, s.status, s.fetched])).toEqual([["FREEHIRE", "done", 1], ["JSEARCH", "done", 2]]);
+    expect(sources.reduce((sum, s) => sum + s.created, 0)).toBe(2);
+    expect(sources.reduce((sum, s) => sum + s.duplicate, 0)).toBe(1);
+  });
+
+  it("is idempotent: the same fetch again creates nothing and updates nothing", async () => {
+    portals.answers = { JSEARCH: [posting("JSEARCH", "1")], FREEHIRE: [] };
+    await ingest(await createRun("manual", NOW), { config: config(), now: NOW });
+    const again = await ingest(await createRun("manual", NOW), { config: config({ limits: { sourceRequestsPerDay: 50 } }), now: new Date(NOW.getTime() + 3_600_000) });
+    expect(again).toEqual({ created: [], updated: [], closed: [] });
+    expect(await prisma().intelJob.count()).toBe(1);
+    expect(await prisma().intelJobPosting.count()).toBe(1);
+  });
+
+  it("isolates a failing source: the other still lands, and the failure is logged", async () => {
+    portals.answers = { JSEARCH: "fail", FREEHIRE: [posting("FREEHIRE", "9")] };
+    const runId = await createRun("manual", NOW);
+    await ingest(runId, { config: config(), now: NOW });
+    expect(await prisma().intelJob.count()).toBe(1);
+    const failed = await prisma().intelRunSource.findFirstOrThrow({ where: { runId, source: "JSEARCH" } });
+    expect(failed).toMatchObject({ status: "failed", error: "It didn't answer.", fetched: 0 });
+  });
+
+  it("keeps a source to its own request limit per rolling 24 hours", async () => {
+    portals.answers = { JSEARCH: [posting("JSEARCH", "1")], FREEHIRE: [] };
+    const limited = config({ limits: { sourceRequestsPerDay: 1 } });
+    await ingest(await createRun("manual", NOW), { config: limited, now: NOW });
+    const runId = await createRun("manual", NOW);
+    await ingest(runId, { config: limited, now: new Date(NOW.getTime() + 3_600_000) });
+    expect(await prisma().intelSourceBudget.count({ where: { source: "JSEARCH" } })).toBe(1);
+    const skipped = await prisma().intelRunSource.findFirstOrThrow({ where: { runId, source: "JSEARCH" } });
+    expect(skipped.status).toBe("skipped");
+    // A day later it may ask again.
+    const next = await createRun("manual", NOW);
+    await ingest(next, { config: limited, now: new Date(NOW.getTime() + 25 * 3_600_000) });
+    expect((await prisma().intelRunSource.findFirstOrThrow({ where: { runId: next, source: "JSEARCH" } })).status).toBe("done");
+    expect(await prisma().intelSourceBudget.count({ where: { source: "JSEARCH" } })).toBe(2);
+  });
+
+  it("closes a job the sources stopped listing and says so", async () => {
+    portals.answers = { JSEARCH: [posting("JSEARCH", "1")], FREEHIRE: [] };
+    await ingest(await createRun("manual", NOW), { config: config(), now: NOW });
+    portals.answers = { JSEARCH: [], FREEHIRE: [] };
+    const later = new Date(NOW.getTime() + 31 * 86_400_000);
+    const result = await ingest(await createRun("manual", later), { config: config(), now: later });
+    expect(result.closed).toHaveLength(1);
+    expect((await prisma().intelJob.findFirstOrThrow()).status).toBe("closed");
+  });
+
+  it("times its stages on the run", async () => {
+    portals.answers = { JSEARCH: [posting("JSEARCH", "1")], FREEHIRE: [] };
+    const runId = await createRun("manual", NOW);
+    await ingest(runId, { config: config(), now: NOW });
+    const run = await prisma().intelRun.findUniqueOrThrow({ where: { id: runId } });
+    expect(Object.keys(run.timings as object).toSorted()).toEqual(["group", "ingest"]);
+  });
+});

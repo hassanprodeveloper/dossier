@@ -36,6 +36,10 @@ export async function register() {
     const { startAgentSchedule } = await import("@/lib/agent/schedule");
     startAgentSchedule();
 
+    // The job intelligence module's twice-daily fetch, while it's switched on.
+    const { startIntelSchedule } = await import("@/modules/intel/schedule");
+    startIntelSchedule();
+
     // Notifications' deliveries that are due, every minute (E26-1).
     const { startNotificationSchedule } = await import("@/lib/notifications/notify");
     startNotificationSchedule();
