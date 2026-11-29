@@ -43,7 +43,7 @@ export const proposalSchema = z.object({
 });
 export type Proposal = z.infer<typeof proposalSchema>;
 
-export function recipeFrom(proposal: Proposal, pageUrl: string, fetchWith: "http" | "opencli"): SiteRecipe | string {
+function recipeFrom(proposal: Proposal, pageUrl: string, fetchWith: "http" | "opencli"): SiteRecipe | string {
   const result = siteRecipeSchema.safeParse({
     strategy: proposal.strategy,
     listUrls: proposal.listUrls.length > 0 ? proposal.listUrls : [pageUrl],
@@ -112,7 +112,7 @@ export function outline(html: string): string {
   return lines.join("\n");
 }
 
-export function pageTitle(html: string): string {
+function pageTitle(html: string): string {
   return (parse(html).querySelector("title")?.text ?? "").replace(/\s+/g, " ").trim();
 }
 

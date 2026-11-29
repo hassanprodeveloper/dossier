@@ -14,7 +14,6 @@ export const STRATEGIES = [
   { id: "llm-extract", label: "Read by the model", hint: "The page's text is read by a language model on every fetch (uses the AI limits)" },
 ] as const;
 export const strategySchema = z.enum(["jsonld-page", "jsonld-linked", "html-list", "llm-extract"]);
-export type Strategy = z.infer<typeof strategySchema>;
 
 export const siteRecipeSchema = z.object({
   version: z.literal(1).default(1),

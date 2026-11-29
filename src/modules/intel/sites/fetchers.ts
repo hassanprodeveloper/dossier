@@ -11,11 +11,11 @@ import { isBlockedHost } from "./policy";
 
 /** A page as read: its HTML when there is any (the structured strategies need it), and its text always. */
 export type Page = { url: string; html: string | null; text: string };
-export type Fetch = { ok: true; page: Page } | { ok: false; error: string };
+type Fetch = { ok: true; page: Page } | { ok: false; error: string };
 export type Fetcher = (url: string, signal?: AbortSignal) => Promise<Fetch>;
 
 /** The text of a page kept for a model to read. */
-export const MAX_TEXT = 40_000;
+const MAX_TEXT = 40_000;
 
 /** A pause between two requests to one site, so a run never hammers it. */
 const POLITE_MS = 1000;

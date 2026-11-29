@@ -10,10 +10,9 @@ import { DossierProvider } from "./dossier";
 import { LlmError, type LLMProvider, type LlmRequest } from "./types";
 
 export { LlmError } from "./types";
-export type { LLMProvider, LlmRequest } from "./types";
 
 /** The backend `backend` names, set up from the settings. */
-export function createBackend(backend: Backend, config: Pick<IntelConfig, "claudeCli">): LLMProvider {
+function createBackend(backend: Backend, config: Pick<IntelConfig, "claudeCli">): LLMProvider {
   return backend === "claude-cli" ? new ClaudeCliProvider(config.claudeCli) : new DossierProvider();
 }
 

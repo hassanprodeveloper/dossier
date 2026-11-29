@@ -31,12 +31,12 @@ export type Placement = "created" | "merged" | "seen";
 
 /** Settles two postings the rules couldn't, from the language model; false when it can't say. */
 export type Tiebreak = (a: PostingFacts, b: PostingFacts) => Promise<boolean>;
-export type PostingFacts = { title: string; company: string; place: string; description: string };
+type PostingFacts = { title: string; company: string; place: string; description: string };
 
 /** How alike two postings' titles and texts must be to be one job, by the fuzzy layer (layer 5). */
-export const FUZZY_THRESHOLD = 0.9;
+const FUZZY_THRESHOLD = 0.9;
 /** The band under it that is "maybe": the language model decides, if it's on. */
-export const AMBIGUOUS_FROM = 0.75;
+const AMBIGUOUS_FROM = 0.75;
 const LONG_ENOUGH = 200;
 
 type Side = { url: string; company: string; title: string; place: string; remote: boolean | null; description: string };
@@ -177,7 +177,7 @@ export async function placeJob(raw: RawJob, { now = new Date(), tiebreak }: { no
  * give. Its hash changes when what scoring reads does; says whether it did
  * (or the job was closed), which is what "updated" means.
  */
-export async function refreshJob(jobId: string, now = new Date()): Promise<boolean> {
+async function refreshJob(jobId: string, now = new Date()): Promise<boolean> {
   const job = await prisma.intelJob.findUnique({ where: { id: jobId }, include: { postings: true } });
   if (!job || job.postings.length === 0) return false;
   const fullest = job.postings.reduce((best, posting) => (posting.description.length > best.description.length ? posting : best));

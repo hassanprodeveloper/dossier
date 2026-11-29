@@ -9,7 +9,7 @@ import { listingPages, type SiteJob, type SiteRecipe } from "./recipe";
 import { detectEmploymentType } from "../pool/text";
 
 /** Job pages read after a list, at most, in one run of a site. */
-export const MAX_DETAIL_PAGES = 40;
+const MAX_DETAIL_PAGES = 40;
 
 /** What the model reads out of a page's text. */
 export const pageJobsSchema = z.object({

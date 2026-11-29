@@ -15,7 +15,6 @@ export const INTEL_TASKS = [
   { task: "learning-path", label: "Learning path", hint: "The order to learn skills in, from the pool's real demand" },
 ] as const;
 export type IntelTask = (typeof INTEL_TASKS)[number]["task"];
-export const INTEL_TASK_IDS = INTEL_TASKS.map((entry) => entry.task) as [IntelTask, ...IntelTask[]];
 
 /** The language-model backends: Dossier's own AI provider, or the Claude Code CLI. */
 export const BACKENDS = [
@@ -26,7 +25,7 @@ export const backendSchema = z.enum(["dossier", "claude-cli"]);
 export type Backend = z.infer<typeof backendSchema>;
 
 export const EMPLOYMENT_TYPES = ["full-time", "part-time", "contract", "internship", "unknown"] as const;
-export const employmentTypeSchema = z.enum(EMPLOYMENT_TYPES);
+const employmentTypeSchema = z.enum(EMPLOYMENT_TYPES);
 export type EmploymentType = z.infer<typeof employmentTypeSchema>;
 
 const searchSchema = z.object({

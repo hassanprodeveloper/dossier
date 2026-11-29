@@ -12,8 +12,8 @@ import { httpFetcher, type Fetcher } from "../sites/fetchers";
 import { pathAnswerSchema, pathStepsSchema, type PathStep } from "./schema";
 
 /** The gaps a path is made of, and the ones it is based on: its top five, as a set. */
-export const PATH_GAPS = 10;
-export const BASIS_SIZE = 5;
+const PATH_GAPS = 10;
+const BASIS_SIZE = 5;
 
 /** The keys a path is based on: its top gaps, sorted, so the same five in another order are the same basis. */
 export const basisOf = (gaps: readonly Pick<GapRank, "key">[]): string[] =>
@@ -28,7 +28,7 @@ export const basisChanged = (before: readonly string[], after: readonly string[]
 const SYSTEM = `You write a learning path for a job seeker from real data about the jobs they're matched with. You are given the skills they lack, ranked by demand, with how many of their matched jobs ask for each, and the skills they already have. Order the skills in the order to learn them: what unlocks the most jobs first, and what builds on something else after it. Use only the skills in the list, named exactly. Give an honest effort estimate for each, and, only where you're sure of a real address, official documentation or a well-known course. Never state a figure that isn't in the data. Answer with JSON.`;
 
 /** The model's answer made into steps: unknown skills dropped, the top gaps all present, what each unlocks counted from the data. */
-export function stepsFrom(answer: { steps: { skill: string; why: string; effort: string; resources: { title: string; url: string }[] }[] }, gaps: readonly GapRank[], verified: ReadonlySet<string>): PathStep[] {
+function stepsFrom(answer: { steps: { skill: string; why: string; effort: string; resources: { title: string; url: string }[] }[] }, gaps: readonly GapRank[], verified: ReadonlySet<string>): PathStep[] {
   const byKey = new Map(gaps.map((gap) => [gap.key, gap]));
   const seen = new Set<string>();
   const steps: PathStep[] = [];

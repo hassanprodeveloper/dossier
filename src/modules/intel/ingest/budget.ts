@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 const DAY_MS = 86_400_000;
 
 /** Requests to `source` in the last 24 hours, from the module's own ledger (the job agent's quota is separate). */
-export async function requestsInLastDay(source: string, now = new Date()): Promise<number> {
+async function requestsInLastDay(source: string, now = new Date()): Promise<number> {
   return prisma.intelSourceBudget.count({ where: { source, at: { gt: new Date(now.getTime() - DAY_MS) } } });
 }
 

@@ -32,7 +32,7 @@ export function dueSlot(now: Date, hours: readonly number[], timeZone: string): 
 }
 
 /** Starts the scheduled run if a slot is due and none started since it. Gives its job id, or null. */
-export async function startDueRun(now = new Date()): Promise<string | null> {
+async function startDueRun(now = new Date()): Promise<string | null> {
   const config = await loadIntelConfig();
   if (!config.enabled) return null;
   let slot: Date | null;
@@ -51,7 +51,7 @@ export async function startDueRun(now = new Date()): Promise<string | null> {
 const globalForIntel = globalThis as unknown as { intelTimer?: ReturnType<typeof setInterval> };
 
 /** After a restart, a run still marked running was cut off with the process. */
-export async function recoverInterruptedRuns(): Promise<number> {
+async function recoverInterruptedRuns(): Promise<number> {
   const { count } = await prisma.intelRun.updateMany({
     where: { status: "running" },
     data: { status: "failed", error: "Dossier restarted before this run finished.", finishedAt: new Date() },

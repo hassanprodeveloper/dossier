@@ -14,7 +14,7 @@ import { runRecipe } from "./run";
 import { recipeOf, recordFetch } from "./store";
 
 /** The fetcher a recipe says to use; null when it wants the browser and none is set up. */
-export function fetcherFor(fetchWith: "http" | "opencli", config: Pick<IntelConfig, "browser">): Fetcher {
+function fetcherFor(fetchWith: "http" | "opencli", config: Pick<IntelConfig, "browser">): Fetcher {
   return fetchWith === "opencli" ? openCliFetcher(config.browser.command) : httpFetcher;
 }
 

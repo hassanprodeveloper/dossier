@@ -7,7 +7,7 @@ import { skillKey } from "@/lib/demand-count";
 // so it learns the skills the user's market actually asks for.
 
 /** Common skills of tech, data, design, marketing and operations roles, each with the spellings it's written in. The first spelling names it. */
-export const SEED_SKILLS: readonly (readonly string[])[] = [
+const SEED_SKILLS: readonly (readonly string[])[] = [
   ["JavaScript", "js", "ecmascript"], ["TypeScript"], ["Python"], ["Java"], ["Kotlin"], ["Swift"], ["Golang", "go lang"], ["Rust"], ["PHP"], ["Ruby"], ["Scala"], ["C++"], ["C#", "c sharp"], ["Dart"],
   ["React", "react.js", "reactjs"], ["Next.js", "nextjs"], ["Vue", "vue.js", "vuejs"], ["Angular", "angularjs"], ["Svelte"], ["Node.js", "nodejs", "node js"], ["Express", "express.js"], ["NestJS"],
   ["Django"], ["Flask"], ["FastAPI"], ["Spring Boot", "spring"], ["Laravel"], ["Ruby on Rails", "rails"], [".NET", "dotnet", "asp.net"], ["Flutter"], ["React Native"],

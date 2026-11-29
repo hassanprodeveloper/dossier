@@ -4,7 +4,7 @@ import { z } from "zod";
 // pages it comes from, or it isn't there at all: a field without a source is
 // "unknown", never filled in. Client-safe: the job page draws it.
 
-export const sourceSchema = z.object({
+const sourceSchema = z.object({
   url: z.url({ protocol: /^https?$/ }),
   /** Whether the page was read and named the company; false when it couldn't be read (the claim stays, flagged). */
   verified: z.boolean(),

@@ -25,7 +25,7 @@ export const WEEK_MS = 7 * DAY_MS;
 /** How many weeks the trends look back. */
 export const HISTORY_WEEKS = 12;
 /** A job's weight halves every this many days it has been listed. */
-export const RECENCY_HALF_LIFE_DAYS = 30;
+const RECENCY_HALF_LIFE_DAYS = 30;
 
 /** The Monday, 00:00 UTC, of the week `date` is in. */
 export function weekStart(date: Date): Date {
@@ -122,8 +122,8 @@ function series(rows: readonly SnapshotRow[], skill: string, weeks: readonly Dat
 const mean = (values: readonly number[]) => (values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length);
 
 /** Evidence needed before a skill counts as moving: this many jobs a week on average, in either window. */
-export const MIN_WEEKLY_JOBS = 2;
-export const WINDOW_WEEKS = 4;
+const MIN_WEEKLY_JOBS = 2;
+const WINDOW_WEEKS = 4;
 
 /** The weeks of the recent window and the one before, as indexes into `weeks`. */
 function windows(weeks: readonly Date[]) {

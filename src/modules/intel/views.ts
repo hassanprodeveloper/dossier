@@ -2,7 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 
-export const PAGE_SIZE = 25;
+const PAGE_SIZE = 25;
 
 export type RunRow = {
   id: string;

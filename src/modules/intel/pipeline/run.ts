@@ -3,7 +3,6 @@ import "server-only";
 import { z } from "zod";
 
 import { logServerError } from "@/lib/log";
-import { prisma } from "@/lib/prisma";
 
 import { createRun, finishRun, ingest, pruneOrphans } from "../ingest/run";
 import { LlmError, llmFor } from "../llm";
@@ -75,9 +74,4 @@ export async function runNow(trigger: "scheduled" | "manual", options: { signal?
   const runId = await createRun(trigger);
   await executePipeline(runId, options);
   return runId;
-}
-
-/** Whether a run is going on, from the records: the last run that's still "running". */
-export async function runInProgress(): Promise<boolean> {
-  return (await prisma.intelRun.count({ where: { status: "running" } })) > 0;
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** A learning path's step, as it's kept. What it unlocks is counted from the pool, never said by the model. */
-export const pathStepSchema = z.object({
+const pathStepSchema = z.object({
   skill: z.string(),
   /** The skill's key (the same skill is the same in every count). */
   key: z.string(),
@@ -33,4 +33,3 @@ export const pathAnswerSchema = z.object({
     )
     .max(10),
 });
-export type PathAnswer = z.infer<typeof pathAnswerSchema>;

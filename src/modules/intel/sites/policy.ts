@@ -1,5 +1,5 @@
 /** Sites the module won't read, whatever a user adds: their terms forbid automated reading of their pages, or they're not job sources. Use a licensed source (a portal in Settings → Job search) for these. */
-export const BLOCKED_HOSTS = [
+const BLOCKED_HOSTS = [
   "linkedin.com",
   "indeed.com",
   "glassdoor.com",

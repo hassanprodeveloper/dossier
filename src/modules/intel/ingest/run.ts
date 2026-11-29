@@ -13,7 +13,7 @@ import { fetchPortals, type PortalOutcome } from "./portals";
 export type Stage = "ingest" | "group" | "match" | "research" | "gaps" | "aggregate" | "path";
 
 /** Adds one stage's milliseconds to the run's timings. */
-export async function recordTiming(runId: string, stage: Stage, ms: number): Promise<void> {
+async function recordTiming(runId: string, stage: Stage, ms: number): Promise<void> {
   const run = await prisma.intelRun.findUnique({ where: { id: runId }, select: { timings: true } });
   const timings = (run?.timings ?? {}) as Record<string, number>;
   await prisma.intelRun.update({ where: { id: runId }, data: { timings: { ...timings, [stage]: Math.round((timings[stage] ?? 0) + ms) } } });
@@ -33,7 +33,7 @@ export async function timed<T>(runId: string, stage: Stage, work: () => Promise<
 type Counts = { created: number; duplicate: number; failed: number };
 
 /** Puts listings in the pool, counting by source; one that fails to place is counted, not fatal. */
-export async function placeAll(jobs: readonly RawJob[], { now, tiebreak, signal }: { now: Date; tiebreak?: Tiebreak; signal?: AbortSignal }): Promise<{ bySource: Map<string, Counts>; updated: Set<string>; created: Set<string> }> {
+async function placeAll(jobs: readonly RawJob[], { now, tiebreak, signal }: { now: Date; tiebreak?: Tiebreak; signal?: AbortSignal }): Promise<{ bySource: Map<string, Counts>; updated: Set<string>; created: Set<string> }> {
   const bySource = new Map<string, Counts>();
   const updated = new Set<string>();
   const created = new Set<string>();
