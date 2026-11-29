@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { detailText, jobLinks, jobsFromJsonLd, jobsFromList } from "./extract";
+import { detailText, jobLinks, jobsFromJsonLd, jobsFromList, wildcardMatcher } from "./extract";
 import { checkSiteAddress } from "./policy";
 import { listingPages, siteRecipeSchema } from "./recipe";
 
@@ -23,6 +23,7 @@ describe("site addresses", () => {
     expect(blocked).toMatchObject({ ok: false });
     expect((blocked as { reason: string }).reason).toMatch(/licensed API/);
     expect(checkSiteAddress("https://uk.indeed.com/")).toMatchObject({ ok: false });
+    expect(checkSiteAddress("https://linkedin.com./jobs")).toMatchObject({ ok: false });
   });
 });
 
@@ -85,15 +86,31 @@ describe("a list read by selectors", () => {
 describe("links and detail text", () => {
   const html = `<a href="/jobs/1?utm_source=x">One</a><a href="/jobs/1">One again</a><a href="/about">About</a><a href="https://other.example/jobs/9">Elsewhere</a><a href="mailto:a@b.c">Mail</a>`;
   it("keeps the site's own links that match the pattern, once each", () => {
-    expect(jobLinks(html, BASE, "/jobs/\\d+")).toEqual(["https://careers.acme.example/jobs/1"]);
+    expect(jobLinks(html, BASE, "/jobs/*")).toEqual(["https://careers.acme.example/jobs/1"]);
     expect(jobLinks(html, BASE, "")).toEqual(["https://careers.acme.example/jobs/1", "https://careers.acme.example/about"]);
+    // Regular-expression syntax is only text, and too many wildcards are refused.
     expect(jobLinks(html, BASE, "(unclosed")).toEqual([]);
+    expect(jobLinks(html, BASE, "/*/*/*/*")).toEqual([]);
   });
 
   it("reads a job page by selector, or falls back to its text", () => {
     const page = `<body><nav>Menu</nav><div id="desc">The role.  Details.</div></body>`;
     expect(detailText(page, "#desc")).toBe("The role. Details.");
     expect(detailText(page, "#missing")).toContain("The role");
+  });
+});
+
+describe("link patterns", () => {
+  it("match literally with * for anything but a slash, and can't be made to backtrack", () => {
+    const matcher = wildcardMatcher("/jobs/*/apply")!;
+    expect(matcher.test("https://x.example/jobs/123/apply")).toBe(true);
+    expect(matcher.test("https://x.example/jobs/1/2/apply")).toBe(false);
+    expect(wildcardMatcher("a.b")!.test("axb")).toBe(false);
+    expect(wildcardMatcher("(a+)+$")!.test("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")).toBe(false);
+    const started = performance.now();
+    wildcardMatcher("*a*a*a")!.test(`${"a".repeat(2000)}!`);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(wildcardMatcher("*a*a*a*a")).toBeNull();
   });
 });
 

@@ -35,7 +35,7 @@ vi.mock("@/lib/posting-searches", async () => {
   };
 });
 
-const { ingest, createRun, pruneOrphans } = await import("./run");
+const { ingest, createRun, pruneOld, pruneOrphans } = await import("./run");
 const { intelConfigSchema } = await import("../config");
 
 const prisma = () => db.client!;
@@ -82,7 +82,7 @@ describe("a fetch", () => {
     portals.answers = { JSEARCH: [posting("JSEARCH", "1")], FREEHIRE: [] };
     await ingest(await createRun("manual", NOW), { config: config(), now: NOW });
     const again = await ingest(await createRun("manual", NOW), { config: config({ limits: { sourceRequestsPerDay: 50 } }), now: new Date(NOW.getTime() + 3_600_000) });
-    expect(again).toEqual({ created: [], updated: [], closed: [] });
+    expect(again).toMatchObject({ created: [], updated: [], closed: [] });
     expect(await prisma().intelJob.count()).toBe(1);
     expect(await prisma().intelJobPosting.count()).toBe(1);
   });
@@ -141,5 +141,25 @@ describe("rows of a deleted profile", () => {
     await prisma().intelLearningPath.create({ data: { profileId: "deleted-profile", steps: [], basedOn: [] } });
     expect(await pruneOrphans()).toBe(2);
     expect((await prisma().intelMatch.findMany()).map((match) => match.profileId)).toEqual(["first"]);
+  });
+});
+
+describe("old logs", () => {
+  it("go after their time: runs and calls after 90 days, the module's own searches after 30, Dossier's others never", async () => {
+    const day = 86_400_000;
+    const old = new Date(NOW.getTime() - 100 * day);
+    const oldRun = await prisma().intelRun.create({ data: { trigger: "manual", timings: {}, startedAt: old } });
+    await prisma().intelRunSource.create({ data: { runId: oldRun.id, source: "JSEARCH", label: "JSearch", status: "done" } });
+    await prisma().intelRun.create({ data: { trigger: "manual", timings: {}, startedAt: new Date(NOW.getTime() - 10 * day) } });
+    await prisma().intelLlmCall.create({ data: { task: "smoke-test", backend: "dossier", durationMs: 1, ok: true, createdAt: old } });
+    const search = (name: string | null, createdAt: Date) => prisma().postingSearch.create({ data: { query: {}, portals: [], agentSearchName: name, createdAt } });
+    await search("Job intelligence", new Date(NOW.getTime() - 40 * day));
+    await search("Job intelligence", new Date(NOW.getTime() - 5 * day));
+    await search(null, new Date(NOW.getTime() - 400 * day));
+    expect(await pruneOld(NOW)).toBe(3);
+    expect(await prisma().intelRun.count()).toBe(1);
+    expect(await prisma().intelRunSource.count()).toBe(0);
+    expect(await prisma().intelLlmCall.count()).toBe(0);
+    expect(await prisma().postingSearch.count()).toBe(2);
   });
 });

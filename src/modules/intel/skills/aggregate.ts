@@ -61,6 +61,10 @@ export async function loadPoolJobs(profileId: string, now: Date): Promise<PoolJo
  * current ranking of the gaps.
  */
 export async function recomputeAggregates(profileId: string, now = new Date()): Promise<{ gaps: GapRank[] }> {
+  // The gap figures are the profile's: another profile's start again (the pool's own figures don't depend on one).
+  const marker = await prisma.setting.findUnique({ where: { key: "intel.snapshotProfile" } });
+  if (marker && marker.value !== profileId) await prisma.intelSkillSnapshot.deleteMany({ where: { scope: "matched" } });
+  if (marker?.value !== profileId) await prisma.setting.upsert({ where: { key: "intel.snapshotProfile" }, create: { key: "intel.snapshotProfile", value: profileId }, update: { value: profileId } });
   const jobs = await loadPoolJobs(profileId, now);
   const weeks = weeksUntil(now);
   const current = weekStart(now);

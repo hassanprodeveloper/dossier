@@ -39,8 +39,13 @@ describe("the HTTP fetcher", () => {
     expect(web.page).toHaveBeenCalledOnce();
   });
 
+  it("refuses a page a redirect led to a blocked site", async () => {
+    web.page.mockResolvedValueOnce({ ok: true as const, html: "<html></html>", url: "https://www.linkedin.com/jobs" });
+    expect(await httpFetcher("https://short.example.com/go")).toMatchObject({ ok: false, refused: true });
+  });
+
   it("never asks a blocked site, or one whose robots.txt says no", async () => {
-    expect(await httpFetcher("https://www.linkedin.com/jobs")).toMatchObject({ ok: false, error: expect.stringContaining("doesn't allow") });
+    expect(await httpFetcher("https://www.linkedin.com/jobs")).toMatchObject({ ok: false, refused: true, error: expect.stringContaining("doesn't allow") });
     web.robots = false;
     expect(await httpFetcher("https://other.example.com/jobs")).toMatchObject({ ok: false, error: expect.stringContaining("robots.txt") });
     expect(web.page).not.toHaveBeenCalled();

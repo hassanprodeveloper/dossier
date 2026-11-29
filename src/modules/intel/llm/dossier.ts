@@ -30,8 +30,10 @@ export class DossierProvider implements LLMProvider {
         signal: request.signal,
         maxTokens: request.maxTokens,
       });
-      // The provider keeps the token counts for Usage; they aren't handed back.
-      return { data, usage: { inputTokens: null, outputTokens: null, model: provider.model ?? "" } };
+      // The provider keeps the exact counts for the Usage screen and doesn't hand them back, so the run's token limit is kept
+      // on an estimate, about four characters a token, which is close enough for a limit.
+      const tokens = (text: string) => Math.ceil(text.length / 4);
+      return { data, usage: { inputTokens: tokens(`${request.system ?? ""}${request.prompt}`), outputTokens: tokens(JSON.stringify(data)), model: provider.model ?? "" } };
     } catch (error) {
       if (error instanceof AiError) throw new LlmError(error.message, error.kind === "cancelled" ? "cancelled" : error.kind === "invalid-output" ? "invalid-output" : "unavailable");
       throw error;

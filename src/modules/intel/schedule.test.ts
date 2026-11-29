@@ -19,6 +19,12 @@ describe("the fetch slots", () => {
     expect(dueSlot(new Date(slot.getTime() + CATCH_UP_MS + 60_000), hours, zone)).toBeNull();
   });
 
+  it("catch up across midnight: a 23:00 slot missed by a restart at 00:30 still runs", () => {
+    // 23:00 in Karachi is 18:00 UTC; 00:30 the next day is 19:30 UTC.
+    expect(dueSlot(new Date("2026-12-01T19:30:00Z"), [23], zone)?.toISOString()).toBe("2026-12-01T18:00:00.000Z");
+    expect(dueSlot(new Date("2026-12-01T21:30:00Z"), [23], zone)).toBeNull();
+  });
+
   it("follow the chosen time zone's day, not the server's", () => {
     // 20:00 UTC is already 01:00 the next day in Karachi: its 09:00 is the one that's coming, not past.
     expect(dueSlot(new Date("2026-12-01T20:00:00Z"), hours, zone)).toBeNull();

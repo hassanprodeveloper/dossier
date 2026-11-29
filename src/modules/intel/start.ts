@@ -11,7 +11,16 @@ import { intelEnabled } from "./settings";
  * id; null while the module is off. A run already under way is followed, not
  * doubled.
  */
-export async function startRun(trigger: "scheduled" | "manual"): Promise<{ jobId: string; started: boolean } | null> {
+export function startRun(trigger: "scheduled" | "manual"): Promise<{ jobId: string; started: boolean } | null> {
+  // One at a time: "Fetch now" clicked as the scheduler ticks must not start two.
+  const turn = starting.then(() => start(trigger));
+  starting = turn.catch(() => null);
+  return turn;
+}
+
+let starting: Promise<unknown> = Promise.resolve();
+
+async function start(trigger: "scheduled" | "manual"): Promise<{ jobId: string; started: boolean } | null> {
   if (!(await intelEnabled())) return null;
   const [unfinished] = await findUnfinishedJobs(INTEL_RUN_KEY);
   if (unfinished) return { jobId: unfinished.id, started: false };

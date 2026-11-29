@@ -68,4 +68,13 @@ describe("a task's language model", () => {
     const llm = await llmFor("smoke-test", { runId: run.id, config: withLimits({ maxTokensPerRun: 1000 }) });
     await expect(llm.run({ prompt: "x", schema })).rejects.toMatchObject({ kind: "budget" });
   });
+
+  it("counts an estimate of tokens on the Dossier backend, which doesn't report them, so the token limit holds there too", async () => {
+    dossier.complete.mockResolvedValue({ ok: true });
+    const run = await prisma().intelRun.create({ data: { trigger: "manual", timings: {} } });
+    const llm = await llmFor("smoke-test", { runId: run.id, config: withLimits({ maxTokensPerRun: 100 }) });
+    await llm.run({ prompt: "x".repeat(2000), schema });
+    expect((await prisma().intelLlmCall.findFirstOrThrow()).inputTokens).toBeGreaterThanOrEqual(500);
+    await expect(llm.run({ prompt: "y", schema })).rejects.toMatchObject({ kind: "budget" });
+  });
 });

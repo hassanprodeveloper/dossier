@@ -11,7 +11,8 @@ import { isBlockedHost } from "./policy";
 
 /** A page as read: its HTML when there is any (the structured strategies need it), and its text always. */
 export type Page = { url: string; html: string | null; text: string };
-type Fetch = { ok: true; page: Page } | { ok: false; error: string };
+/** `refused`: Dossier chose not to ask (a blocked site, robots.txt), as opposed to the page failing to load. */
+type Fetch = { ok: true; page: Page } | { ok: false; error: string; refused?: boolean };
 export type Fetcher = (url: string, signal?: AbortSignal) => Promise<Fetch>;
 
 /** The text of a page kept for a model to read. */
@@ -33,7 +34,7 @@ async function politely(host: string, signal?: AbortSignal): Promise<void> {
 
 /** Whether a page may be read at all: not a blocked site, and not one whose robots.txt asks Dossier to stay away. */
 async function allowed(url: string): Promise<string | null> {
-  const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  const host = new URL(url).hostname.toLowerCase().replace(/\.+$/, "").replace(/^www\./, "");
   if (isBlockedHost(host)) return `${host} doesn't allow its pages to be read automatically.`;
   if (!(await robotsAllowed(url))) return `${host}'s robots.txt asks Dossier not to read this page.`;
   return null;
@@ -46,10 +47,13 @@ async function allowed(url: string): Promise<string | null> {
  */
 export const httpFetcher: Fetcher = async (url, signal) => {
   const refused = await allowed(url);
-  if (refused) return { ok: false, error: refused };
+  if (refused) return { ok: false, error: refused, refused: true };
   await politely(new URL(url).host, signal);
   const page = await getSitePage(url);
   if (!page.ok) return { ok: false, error: page.error };
+  // A redirect may have led somewhere that isn't allowed.
+  const landed = new URL(page.url).hostname;
+  if (isBlockedHost(landed)) return { ok: false, error: `${landed} doesn't allow its pages to be read automatically.`, refused: true };
   return { ok: true, page: { url: page.url, html: page.html, text: htmlToText(page.html).slice(0, MAX_TEXT) } };
 };
 
@@ -86,7 +90,7 @@ export const openCliFetcher =
   (command: string): Fetcher =>
   async (url, signal) => {
     const refused = await allowed(url);
-    if (refused) return { ok: false, error: refused };
+    if (refused) return { ok: false, error: refused, refused: true };
     await politely(new URL(url).host, signal);
     try {
       const output = await runCommand(command, ["web", "read", "--url", url, "--stdout", "true"], "", { timeoutMs: 90_000, signal, label: "OpenCLI command" });

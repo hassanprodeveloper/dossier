@@ -1,0 +1,33 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createTestClient, resetDatabase } from "@/test/db";
+
+const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
+vi.mock("@/lib/prisma", async () => {
+  const { createTestClient } = await import("@/test/db");
+  db.client = createTestClient();
+  return { prisma: db.client };
+});
+
+const { listJobs } = await import("./views");
+const { placeJob } = await import("./pool/group");
+
+const prisma = () => db.client!;
+const NOW = new Date("2026-12-01T09:00:00Z");
+const raw = (id: string, title: string, company: string) => ({ source: "JSEARCH", externalId: id, url: `https://e.example/${id}`, via: "x", title, company, place: "Lahore", remote: false, salary: "", postedAt: null, description: "text" });
+
+beforeEach(() => resetDatabase(prisma()));
+afterAll(() => prisma().$disconnect());
+
+describe("searching the pool", () => {
+  it("finds a title or company whatever the case or accents, the same on either database", async () => {
+    await placeJob(raw("1", "Senior Designer", "Café Ltd"), { now: NOW });
+    await placeJob(raw("2", "Accountant", "Globex"), { now: NOW });
+    const names = async (q: string) => (await listJobs({ status: "open", q, page: 1 })).jobs.map((job) => job.title);
+    expect(await names("DESIGNER")).toEqual(["Senior Designer"]);
+    expect(await names("cafe")).toEqual(["Senior Designer"]);
+    expect(await names("globex")).toEqual(["Accountant"]);
+    expect(await names("")).toHaveLength(2);
+    expect(await names("nothing like it")).toEqual([]);
+  });
+});

@@ -113,3 +113,20 @@ describe("a page's outline", () => {
     expect(shown.match(/class="opening"/g)).toHaveLength(3);
   });
 });
+
+describe("addresses a recipe may read", () => {
+  it("are the page's own site or links shown in it, never a host the model picked", async () => {
+    const { llm, run } = llmOf([proposal({ listUrls: ["https://elsewhere.example/jobs"] }), proposal()]);
+    const result = await learnSite(BASE, { fetchers: { http: fetcherOf({ [BASE]: page(cards) }), opencli: null }, llm });
+    expect(result.ok).toBe(true);
+    expect(run.mock.calls[1]![0].prompt).toMatch(/isn't on the page's own site/);
+  });
+
+  it("include a host the page links to, such as an applicant-tracking site", async () => {
+    const ats = "https://boards.ats.example/acme";
+    const html = page(`${cards}<a href="${ats}">All jobs</a>`);
+    const { llm } = llmOf([proposal({ listUrls: [ats] })]);
+    const result = await learnSite(BASE, { fetchers: { http: fetcherOf({ [BASE]: html, [ats]: page(cards) }), opencli: null }, llm });
+    expect(result).toMatchObject({ ok: true, recipe: { listUrls: [ats] } });
+  });
+});

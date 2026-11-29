@@ -34,7 +34,7 @@ export const proposalSchema = z.object({
   companySelector: z.string(),
   locationSelector: z.string(),
   descriptionSelector: z.string(),
-  linkPattern: z.string().describe("A regular expression matching the addresses of the job pages (jsonld-linked, or to read each job's page)."),
+  linkPattern: z.string().describe("For jsonld-linked: text the addresses of the job pages contain, with * for anything but a slash, e.g. /jobs/*. Not a regular expression."),
   detailSelector: z.string().describe("CSS selector of the text on a job's own page; empty if unknown."),
   defaultCompany: z.string(),
   defaultLocation: z.string(),
@@ -43,7 +43,35 @@ export const proposalSchema = z.object({
 });
 export type Proposal = z.infer<typeof proposalSchema>;
 
-function recipeFrom(proposal: Proposal, pageUrl: string, fetchWith: "http" | "opencli"): SiteRecipe | string {
+/** The hosts of the page itself and of the links in it: the only places a recipe's list addresses may point. */
+function hostsOf(html: string | null, pageUrl: string): Set<string> {
+  const bare = (host: string) => host.toLowerCase().replace(/\.+$/, "").replace(/^www\./, "");
+  const hosts = new Set([bare(new URL(pageUrl).hostname)]);
+  if (html) {
+    for (const anchor of parse(html).querySelectorAll("a[href]")) {
+      try {
+        hosts.add(bare(new URL(anchor.getAttribute("href") ?? "", pageUrl).hostname));
+      } catch {
+        // Not an address.
+      }
+    }
+  }
+  return hosts;
+}
+
+function recipeFrom(proposal: Proposal, pageUrl: string, fetchWith: "http" | "opencli", allowedHosts?: ReadonlySet<string>): SiteRecipe | string {
+  if (allowedHosts) {
+    const bare = (host: string) => host.toLowerCase().replace(/\.+$/, "").replace(/^www\./, "");
+    for (const address of [...proposal.listUrls, ...(proposal.paginationParam.includes("{page}") ? [proposal.paginationParam] : [])]) {
+      let host: string;
+      try {
+        host = bare(new URL(address).hostname);
+      } catch {
+        return `"${address}" isn't a web address.`;
+      }
+      if (!allowedHosts.has(host)) return `"${address}" isn't on the page's own site or among its links. List addresses may only be the page itself or links shown in it.`;
+    }
+  }
   const result = siteRecipeSchema.safeParse({
     strategy: proposal.strategy,
     listUrls: proposal.listUrls.length > 0 ? proposal.listUrls : [pageUrl],
@@ -206,7 +234,7 @@ export async function learnSite(
         continue;
       }
       if (proposal.strategy === "llm-extract") break;
-      const recipe = recipeFrom(proposal, page.url, fetchWith);
+      const recipe = recipeFrom(proposal, page.url, fetchWith, hostsOf(page.html, page.url));
       if (typeof recipe === "string") {
         feedback.push(`The recipe was invalid: ${recipe.split("\n").slice(0, 3).join(" ")}`);
         continue;

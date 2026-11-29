@@ -52,9 +52,11 @@ export type JobFilter = { status: "open" | "closed" | "all"; q: string; page: nu
 
 /** A page of the pool, newest listings first. */
 export async function listJobs({ status, q, page }: JobFilter) {
+  const searchKey = q.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const where = {
     ...(status === "all" ? {} : { status }),
-    ...(q ? { OR: [{ title: { contains: q } }, { company: { contains: q } }] } : {}),
+    // On the stored keys (lower case, plain letters), so a search finds the same on PostgreSQL, where `contains` is case-sensitive, and SQLite.
+    ...(searchKey ? { OR: [{ titleKey: { contains: searchKey } }, { companyKey: { contains: searchKey } }] } : {}),
   };
   const [rows, total] = await Promise.all([
     prisma.intelJob.findMany({ where, orderBy: { lastSeenAt: "desc" }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: { postings: { select: { source: true, via: true } }, matches: { select: { score: true } } } }),

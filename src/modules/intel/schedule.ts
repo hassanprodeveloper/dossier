@@ -1,6 +1,6 @@
 import "server-only";
 
-import { dayOf } from "@/lib/calendar-view";
+import { addDays, dayOf } from "@/lib/calendar-view";
 import { zonedTime } from "@/lib/google/slots";
 import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
@@ -23,9 +23,13 @@ export const CATCH_UP_MS = 3 * 3_600_000;
  * window; null when none is.
  */
 export function dueSlot(now: Date, hours: readonly number[], timeZone: string): Date | null {
-  const [year, month, day] = dayOf(now, timeZone).split("-").map(Number);
-  const slots = hours
-    .map((hour) => zonedTime(year, month, day, hour, 0, timeZone))
+  // Yesterday's slots too, so a catch-up window reaches across midnight.
+  const today = dayOf(now, timeZone);
+  const slots = [addDays(today, -1), today]
+    .flatMap((day) => {
+      const [year, month, date] = day.split("-").map(Number);
+      return hours.map((hour) => zonedTime(year!, month!, date!, hour, 0, timeZone));
+    })
     .filter((slot) => slot <= now && now.getTime() - slot.getTime() <= CATCH_UP_MS)
     .toSorted((a, b) => b.getTime() - a.getTime());
   return slots[0] ?? null;
@@ -62,9 +66,11 @@ async function recoverInterruptedRuns(): Promise<number> {
 /** Starts the timer (once, whatever the reloads); a no-op until the module is switched on. */
 export function startIntelSchedule(): void {
   if (globalForIntel.intelTimer) return;
-  void recoverInterruptedRuns().catch((error: unknown) => logServerError("intel schedule", error));
   const tick = () => startDueRun().catch((error: unknown) => logServerError("intel schedule", error));
   globalForIntel.intelTimer = setInterval(tick, EVERY_MS);
   globalForIntel.intelTimer.unref?.();
-  void tick();
+  // The first check waits for the runs the last process left marked running to be cleared, so one isn't mistaken for a live one.
+  void recoverInterruptedRuns()
+    .catch((error: unknown) => logServerError("intel schedule", error))
+    .then(tick);
 }

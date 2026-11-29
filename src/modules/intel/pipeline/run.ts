@@ -5,8 +5,9 @@ import { z } from "zod";
 import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
 
-import { createRun, finishRun, ingest, pruneOrphans } from "../ingest/run";
+import { createRun, finishRun, ingest, pruneOld, pruneOrphans } from "../ingest/run";
 import { LlmError, llmFor } from "../llm";
+import { classifyUnknownEmployment } from "../pool/employment";
 import type { Tiebreak } from "../pool/group";
 import { loadIntelConfig } from "../settings";
 import { loadSiteSources } from "../sites/source";
@@ -54,11 +55,16 @@ export async function executePipeline(
   await emit({ type: "run.started", runId });
   try {
     await pruneOrphans().catch((error: unknown) => logServerError("intel prune", error));
+    await pruneOld().catch((error: unknown) => logServerError("intel prune", error));
     await step?.("Fetching jobs");
     const config = await loadIntelConfig();
     const result = await ingest(runId, { config, signal, tiebreak: await tiebreakFor(runId), extraSources: loadSiteSources });
     signal?.throwIfAborted();
     await step?.("Updating the pool");
+    // New jobs whose posting doesn't say full-time or part-time get one question to the model, within the run's limits.
+    await classifyUnknownEmployment(result.created, { llm: await llmFor("employment-type", { runId, config }) }).catch((error: unknown) => {
+      if (!(error instanceof LlmError)) logServerError("intel employment", error);
+    });
     // What's still waiting to be matched from before joins what's new; a job in both is matched once.
     const fresh = new Set([...result.created, ...result.updated]);
     const waiting = (await pendingMatchIds(config)).filter((id) => !fresh.has(id));

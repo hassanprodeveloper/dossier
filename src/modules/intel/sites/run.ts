@@ -3,10 +3,10 @@ import "server-only";
 import { z } from "zod";
 
 import { LlmError } from "../llm";
-import { detailText, jobLinks, jobsFromJsonLd, jobsFromList, absolute, idFromLink } from "./extract";
+import { detailText, jobLinks, jobsFromJsonLd, jobsFromList, absolute } from "./extract";
 import type { Fetcher } from "./fetchers";
 import { listingPages, type SiteJob, type SiteRecipe } from "./recipe";
-import { detectEmploymentType } from "../pool/text";
+import { cityKey, detectEmploymentType, titleKey } from "../pool/text";
 
 /** Job pages read after a list, at most, in one run of a site. */
 const MAX_DETAIL_PAGES = 40;
@@ -51,7 +51,8 @@ export function jobsFromRead(read: PageJobs, base: string, fallbackCompany = "")
         employmentType: job.employmentType !== "unknown" ? job.employmentType : detectEmploymentType(title, job.description),
         postedAt: null,
         description: job.description.trim(),
-        externalId: url === base ? `${new URL(base).host}:${title.toLowerCase()}` : idFromLink(url),
+        // By what the job is, not by the address the model gave this time: the same job read twice stays one.
+        externalId: `${new URL(base).host}:${titleKey(title)}:${cityKey(job.location)}`,
       },
     ];
   });

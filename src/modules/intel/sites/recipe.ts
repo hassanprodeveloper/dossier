@@ -43,8 +43,13 @@ export const siteRecipeSchema = z.object({
     })
     .nullable()
     .default(null),
-  /** For "jsonld-linked" (and to fill a card's text): which links are job pages. A regular expression on the whole address. */
-  linkPattern: z.string().trim().max(200).default(""),
+  /** For "jsonld-linked": which links are job pages. Text the address must contain, with * for "anything but a slash": "/jobs/*". Never a regular expression: a model writes it, and a pattern can freeze the server. */
+  linkPattern: z
+    .string()
+    .trim()
+    .max(200)
+    .refine((pattern) => (pattern.match(/\*/g) ?? []).length <= 3, "Use at most three * wildcards.")
+    .default(""),
   /** The text of a job's own page, when a card has only a title: its selector. */
   detailSelector: z.string().trim().max(200).default(""),
   /** For when the page doesn't name them. */

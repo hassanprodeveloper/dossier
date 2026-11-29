@@ -27,15 +27,24 @@ function webUrl(url: string): string | null {
   }
 }
 
+/** A text as it's compared: lower case, letters and digits only, words one space apart, with a space at each end. */
+const plain = (text: string): string => ` ${text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+
 /**
- * Checks every cited page: it must be a web address; it's read (politely,
- * under robots.txt) and must name the company ("verified"); a page that reads
- * but doesn't name the company is dropped; one that can't be read stays,
- * flagged unchecked. Gives each address's verdict.
+ * Checks every cited page. It must be a web address. It's read (politely,
+ * under robots.txt) and must name the company, by its whole name, not a word
+ * of it ("verified"). Dropped: a page that reads but doesn't name the company,
+ * one that fails to load (a 404 is what an invented link looks like), and any
+ * past the limit. Kept, flagged unchecked: only a page Dossier itself chose
+ * not to open (a site that forbids automated reading, robots.txt). Gives each
+ * address's verdict; null means the claim loses that source.
  */
 export async function verifyUrls(urls: readonly string[], companyName: string, fetcher: Fetcher): Promise<Map<string, Source | null>> {
   const verdicts = new Map<string, Source | null>();
-  const needle = companyKey(companyName).split(" ")[0] ?? "";
+  const key = plain(companyKey(companyName));
+  const full = plain(companyName);
+  // A name of one word ("Systems", "Global") is on any page; it counts only on the company's own site, or with the whole name beside it.
+  const distinctive = key.trim().split(" ").length > 1;
   let spent = 0;
   for (const raw of new Set(urls)) {
     const url = webUrl(raw);
@@ -44,13 +53,18 @@ export async function verifyUrls(urls: readonly string[], companyName: string, f
       continue;
     }
     if (spent >= MAX_VERIFIED_URLS) {
-      verdicts.set(raw, { url, verified: false });
+      verdicts.set(raw, null);
       continue;
     }
     spent++;
     const page = await fetcher(url);
-    if (!page.ok) verdicts.set(raw, { url, verified: false });
-    else verdicts.set(raw, needle && page.page.text.toLowerCase().includes(needle) ? { url, verified: true } : null);
+    if (!page.ok) verdicts.set(raw, page.refused ? { url, verified: false } : null);
+    else {
+      const text = plain(page.page.text);
+      const onTheirSite = new URL(url).hostname.toLowerCase().includes(key.trim().replace(/ /g, ""));
+      const named = text.includes(full) || (key.trim() !== "" && text.includes(key) && (distinctive || onTheirSite));
+      verdicts.set(raw, named ? { url, verified: true } : null);
+    }
   }
   return verdicts;
 }
@@ -69,7 +83,8 @@ export function profileFromAnswer(answer: ResearchAnswer, verdicts: ReadonlyMap<
     return sources.length > 0 && !empty ? { value: claim.value, sources } : null;
   };
   return companyProfileSchema.parse({
-    website: webUrl(answer.website) ?? "",
+    // The company's own address stays only if it was opened and named the company (or couldn't be opened by policy).
+    website: (webUrl(answer.website) && verdicts.get(answer.website) ? webUrl(answer.website) : "") ?? "",
     overview: fact(answer.overview),
     industry: fact(answer.industry),
     products: fact(answer.products),
@@ -80,7 +95,9 @@ export function profileFromAnswer(answer: ResearchAnswer, verdicts: ReadonlyMap<
     redFlags: fact(answer.redFlags),
     recentNews: answer.recentNews.flatMap((item) => {
       const sources = sourcesOf(item.sourceUrls);
-      return sources.length > 0 && item.summary.trim() ? [{ summary: item.summary.trim(), date: item.date, sources }] : [];
+      // A date that isn't one is no date.
+      const date = /^\d{4}(-\d{2}(-\d{2})?)?$/.test(item.date.trim()) ? item.date.trim() : "";
+      return sources.length > 0 && item.summary.trim() ? [{ summary: item.summary.trim(), date, sources }] : [];
     }),
   });
 }

@@ -87,4 +87,14 @@ describe("the views", () => {
     expect(market.rising).toEqual([]);
     expect(market.weeksWithData).toBeGreaterThan(0);
   });
+
+  it("start the gap figures again for another profile, and keep the pool's", async () => {
+    await job("1", { description: `${pad} React ${pad}`, gaps: [{ name: "Kubernetes", severity: "must" }] });
+    await recomputeAggregates(TEST_PROFILE_ID, NOW);
+    expect(await prisma().intelSkillSnapshot.count({ where: { scope: "matched" } })).toBeGreaterThan(0);
+    await prisma().profile.create({ data: { id: "second", name: "Other", levelFrom: "mid", levelTo: "senior" } });
+    await recomputeAggregates("second", NOW);
+    expect(await prisma().intelSkillSnapshot.count({ where: { scope: "matched" } })).toBe(0);
+    expect(await prisma().intelSkillSnapshot.count({ where: { scope: "pool", skill: "react" } })).toBeGreaterThan(0);
+  });
 });

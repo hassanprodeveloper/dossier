@@ -140,16 +140,24 @@ export function jobsFromList(html: string, base: string, recipe: Pick<SiteRecipe
   });
 }
 
+/**
+ * A link pattern as a matcher: literal text, with `*` standing for anything
+ * but a slash. Built by escaping everything else, so it can only ever be a
+ * short chain of literals and bounded gaps, whoever wrote the pattern.
+ */
+export function wildcardMatcher(pattern: string): RegExp | null {
+  if (pattern.length > 200 || (pattern.match(/\*/g) ?? []).length > 3) return null;
+  const source = pattern
+    .split("*")
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"))
+    .join("[^/]{0,200}");
+  return new RegExp(source, "i");
+}
+
 /** The links of a page that a recipe's pattern says are job pages, in page order, without repeats. */
 export function jobLinks(html: string, base: string, pattern: string): string[] {
-  let matcher: RegExp | null = null;
-  if (pattern) {
-    try {
-      matcher = new RegExp(pattern, "i");
-    } catch {
-      return [];
-    }
-  }
+  const matcher = pattern ? wildcardMatcher(pattern) : null;
+  if (pattern && !matcher) return [];
   const links: string[] = [];
   for (const anchor of parse(html).querySelectorAll("a[href]")) {
     const link = idFromLink(absolute(anchor.getAttribute("href"), base));

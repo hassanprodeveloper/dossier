@@ -22,25 +22,34 @@ const answer = (over: Partial<ResearchAnswer> = {}): ResearchAnswer => ({
 });
 
 describe("checking a company's sources", () => {
-  it("verifies a page that names the company, drops one that doesn't, flags one it couldn't read, and refuses non-addresses", async () => {
+  it("verifies a page that names the company; drops one that doesn't, one that fails to load and a non-address; flags only one Dossier chose not to open", async () => {
     const fetcher: Fetcher = async (url) => {
-      if (url.includes("down.example")) return { ok: false, error: "unreachable" };
+      if (url.includes("down.example")) return { ok: false, error: "The page answered with an error (404)." };
+      if (url.includes("blocked.example")) return { ok: false, error: "robots.txt asks Dossier not to read this page.", refused: true };
       return { ok: true, page: { url, html: null, text: url.includes("acme") ? "Welcome to Acme Corp" : "A page about something else" } };
     };
-    const verdicts = await verifyUrls([ACME, "https://other.example/x", "https://down.example/y", "ftp://acme.example", "nonsense"], "Acme Corp", fetcher);
+    const verdicts = await verifyUrls([ACME, "https://other.example/x", "https://down.example/y", "https://blocked.example/z", "ftp://acme.example", "nonsense"], "Acme Corp", fetcher);
     expect(verdicts.get(ACME)).toEqual({ url: ACME, verified: true });
     expect(verdicts.get("https://other.example/x")).toBeNull();
-    expect(verdicts.get("https://down.example/y")).toEqual({ url: "https://down.example/y", verified: false });
+    // A 404 is what an invented link looks like.
+    expect(verdicts.get("https://down.example/y")).toBeNull();
+    expect(verdicts.get("https://blocked.example/z")).toEqual({ url: "https://blocked.example/z", verified: false });
     expect(verdicts.get("ftp://acme.example")).toBeNull();
     expect(verdicts.get("nonsense")).toBeNull();
   });
 
-  it("checks each address once and no more than the limit, the rest left unchecked", async () => {
+  it("needs the company's whole name on the page, not one word of it", async () => {
+    const verdicts = await verifyUrls(["https://a.example/1", "https://a.example/2"], "Systems Limited", async (url) => ({ ok: true, page: { url, html: null, text: url.endsWith("1") ? "Enterprise systems and cloud software" : "Systems Limited, Lahore" } }));
+    expect(verdicts.get("https://a.example/1")).toBeNull();
+    expect(verdicts.get("https://a.example/2")).toEqual({ url: "https://a.example/2", verified: true });
+  });
+
+  it("checks each address once and no more than the limit; the rest lose their source", async () => {
     const fetcher = vi.fn(page("Acme"));
     const urls = Array.from({ length: 20 }, (_, i) => `https://acme.example/${i}`);
     const verdicts = await verifyUrls([...urls, ...urls], "Acme", fetcher);
     expect(fetcher).toHaveBeenCalledTimes(12);
-    expect(verdicts.get("https://acme.example/19")).toEqual({ url: "https://acme.example/19", verified: false });
+    expect(verdicts.get("https://acme.example/19")).toBeNull();
   });
 });
 
@@ -56,7 +65,14 @@ describe("a profile built from the model's answer", () => {
     expect(profile.techStack).toBeNull();
     expect(profile.products).toBeNull();
     expect(profile.recentNews).toEqual([{ summary: "Acme opened an office in Lahore.", date: "2026-11-01", sources: [{ url: ACME, verified: true }] }]);
+    expect(profile.website).toBe("");
+  });
+
+  it("keeps the company's website only when it was opened and named the company, and a news date only when it is one", () => {
+    const verdicts = new Map([[ACME, { url: ACME, verified: true }], ["https://acme.example", { url: "https://acme.example", verified: true }]]);
+    const profile = profileFromAnswer(answer({ recentNews: [{ summary: "Opened an office.", date: "last Tuesday", sourceUrls: [ACME] }] }), verdicts);
     expect(profile.website).toBe("https://acme.example/");
+    expect(profile.recentNews[0]!.date).toBe("");
   });
 
   it("drops an empty claim even with a source, and a news item without one", () => {

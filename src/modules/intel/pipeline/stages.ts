@@ -1,6 +1,6 @@
 import "server-only";
 
-import { logServerError, logServerWarning } from "@/lib/log";
+import { logServerWarning } from "@/lib/log";
 import { profileIdOr } from "@/lib/profiles";
 
 import { timed } from "../ingest/run";

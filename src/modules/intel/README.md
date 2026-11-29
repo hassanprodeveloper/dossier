@@ -20,6 +20,13 @@ It is **off by default** (Intelligence → Settings → *Switch on job intellige
 | `src/instrumentation.ts` | starts the module's timer (a no-op while it's off) |
 | `src/app/(app)/layout.tsx`, `sidebar.tsx`, `nav-links.tsx` | an optional `extraLinks` prop that shows the module's sidebar link |
 
+### What the module writes in Dossier's own tables, while it's on
+
+- Each fetch makes a search per query in your settings (`PostingSearch`, marked "Job intelligence", so Positions' lists don't show them) and what portals return goes into the library (`Posting`) as for any search: those postings appear in Positions like any found by hand. The searches are removed after 30 days; the postings stay.
+- Settings and bookkeeping in the `Setting` table: `intel.config`, `intel.profileFingerprint`, `intel.snapshotProfile`.
+- Calls through the Dossier backend are counted on the Usage screen under "Reading postings" (a module can't add a task label there).
+- Its own run logs and call logs are removed after 90 days.
+
 ## The pipeline
 
 ```
@@ -32,11 +39,11 @@ timer (09:00 / 21:00 Asia/Karachi) or "Fetch now"
   → job.closed → aggregate
 ```
 
-Each stage handles only the ids an event names. Events are in-process (`pipeline/events.ts`) and also stream to the screens (`/api/intel/events`) so they refresh themselves.
+Each stage handles only the ids an event names. Besides the jobs a fetch changed, each run also matches the open jobs that are still unmatched (a run's allowance of scores ran out, a one-off failure), stale (their text, the profile's skills or levels, or your filters changed) and re-lists by the threshold, so nothing waits for its text to change. Companies of listed matches whose profile is missing or 30 days old are researched on every run, within the run's allowance. Events are in-process (`pipeline/events.ts`) and also stream to the screens (`/api/intel/events`) so they refresh themselves.
 
 ## Language-model backends
 
-`LLMProvider.run({ prompt, schema })` returns validated JSON (one retry on a wrong shape). Backends: Dossier's own provider, and the Claude Code CLI (`claude -p`, which can also search the web for company research). Each task can use its own backend. Every call is logged (`IntelLlmCall`) and a run keeps to its call and token limits.
+`LLMProvider.run({ prompt, schema })` returns validated JSON (one retry on a wrong shape). Backends: Dossier's own provider, and the Claude Code CLI (`claude -p`, which can also search the web for company research). Each task can use its own backend. Every call is logged (`IntelLlmCall`) and a run keeps to its call and token limits (tokens are the backend's own count for the Claude CLI, and an estimate of four characters a token for Dossier's provider, which doesn't report them).
 
 Matching uses Dossier's scoring model (Settings → Scoring), not these backends.
 
@@ -44,6 +51,7 @@ Matching uses Dossier's scoring model (Settings → Scoring), not these backends
 
 Add a page that lists jobs (Intelligence → Sites). The learner reads it, uses its schema.org `JobPosting` data when it has any, otherwise asks the model for CSS selectors, **runs them on the page to prove they find jobs** (feeding failures back, up to three tries), and as a last resort has the model read the page's text. The result is a *recipe*: data (URLs, selectors, a link pattern), never code.
 
+- A recipe holds data only: its link pattern is literal text with `*` wildcards (never a regular expression), and the addresses it lists must be the page's own site or links shown in it.
 - Pages are fetched with Dossier's guarded fetcher (public addresses only), its identifying user agent, the site's robots.txt, and one request a second.
 - LinkedIn, Indeed, Glassdoor and a few others are refused: their terms forbid automated reading. Use a portal with a licensed API for those.
 - OpenCLI (https://github.com/jackwener/opencli) is used, if installed, to read pages that JavaScript draws; it yields the page's text, so only the model strategy can use it. The same robots.txt and blocked-site rules apply. (Not tested against a real OpenCLI install.)
@@ -52,4 +60,5 @@ Add a page that lists jobs (Intelligence → Sites). The learner reads it, uses 
 ## Not covered
 
 - The module's tables are not part of Dossier's export/import or "Delete everything". Rows for a deleted profile are removed on the next run.
-- Company research needs a backend that can search the web (the Claude Code CLI).
+- Company research needs a backend that can search the web (the Claude Code CLI). Every fact must carry a source: each cited page is opened (under robots.txt) and must contain the company's whole name; a source that fails to load (a 404 is what an invented link looks like) or doesn't name the company is dropped, and a fact left with no source is shown as unknown. Only a page Dossier itself refused to open (a blocked site, robots.txt) stays, marked "not checked".
+- Learning-path resource links are kept only if the page can be opened; what a step unlocks is counted from the pool, never taken from the model.
