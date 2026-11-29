@@ -53,10 +53,10 @@ describe("a whole run", () => {
     const seen: string[] = [];
     on("*", (event) => void seen.push(event.type));
     const runId = await runNow("manual");
-    expect(seen).toEqual(["run.started", "job.created", "match.changed", "run.finished"]);
+    expect(seen).toEqual(["run.started", "job.created", "match.changed", "aggregates.changed", "run.finished"]);
     const run = await prisma().intelRun.findUniqueOrThrow({ where: { id: runId } });
     expect(run.status).toBe("done");
-    expect(Object.keys(run.timings as object).toSorted()).toEqual(["group", "ingest", "match", "research"]);
+    expect(Object.keys(run.timings as object).toSorted()).toEqual(["aggregate", "group", "ingest", "match", "path", "research"]);
     expect(await prisma().intelMatch.count({ where: { listedAt: { not: null } } })).toBe(2);
   });
 

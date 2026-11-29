@@ -16,6 +16,8 @@ export type PipelineEvent =
   | { type: "job.closed"; runId: string; jobIds: string[] }
   | { type: "match.changed"; runId: string; jobIds: string[] }
   | { type: "company.researched"; runId: string; companyKeys: string[] }
+  | { type: "aggregates.changed"; runId: string }
+  | { type: "path.generated"; runId: string; pathId: string }
   | { type: "stage.done"; runId: string; stage: Stage; ms: number }
   | { type: "run.finished"; runId: string; status: "done" | "failed" | "cancelled" };
 

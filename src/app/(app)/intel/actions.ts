@@ -92,3 +92,20 @@ export const saveToPositions = action(z.object({ jobId: z.string().min(1) }), as
   toast("Saved in Positions.");
   return null;
 });
+
+/** Writes a new learning path now, even if the top gaps haven't changed. */
+export const regeneratePath = action(z.object({}), async (_input, { toast }) => {
+  const { generatePath } = await import("@/modules/intel/path/generate");
+  const { profileIdOr } = await import("@/lib/profiles");
+  const config = await loadIntelConfig();
+  try {
+    const result = await generatePath(await profileIdOr(config.profileId), { force: true });
+    if (!result.generated) throw new ActionError("There are no gaps to make a path from yet.");
+  } catch (error) {
+    if (error instanceof LlmError) throw new ActionError(error.message);
+    throw error;
+  }
+  revalidatePath("/intel/path");
+  toast("A new learning path is ready.");
+  return null;
+});
